@@ -5,6 +5,9 @@ use std::sync::OnceLock;
 static EXEMPT_RE: OnceLock<Regex> = OnceLock::new();
 static VALUE_LINE_RE: OnceLock<Regex> = OnceLock::new();
 static SLOT_NODIGIT_RE: OnceLock<Regex> = OnceLock::new();
+static SLOT_NOTIME_RE: OnceLock<Regex> = OnceLock::new();
+static SLOT_TIME_RE: OnceLock<Regex> = OnceLock::new();
+static PY_WORD_RE: OnceLock<Regex> = OnceLock::new();
 static DIGIT_RUN_RE: OnceLock<Regex> = OnceLock::new();
 static TS_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
 static PID_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
@@ -43,6 +46,48 @@ fn slot_nodigit_re() -> &'static Regex {
         Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|<TAG>|<UUID>|<SESS>|<TS>|\b\d{1,2}:\d{2}:\d{2}\b")
             .expect("SLOT_NODIGIT_RE must compile")
     })
+}
+
+fn slot_notime_re() -> &'static Regex {
+    // SLOT_RE branches 1-2 only (UUID | tags); time branch handled separately.
+    SLOT_NOTIME_RE.get_or_init(|| {
+        Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|<TAG>|<UUID>|<SESS>|<TS>")
+            .expect("SLOT_NOTIME_RE must compile")
+    })
+}
+
+fn slot_time_re() -> &'static Regex {
+    // SLOT_RE time branch without \b anchors: boundary is checked manually
+    // against Python \w semantics (see py_word_before / py_word_after) because
+    // Rust regex \b counts combining marks (e.g. Thai vowels, category Mn)
+    // as word chars while Python \w does not — the two diverge exactly on
+    // timestamps glued to such marks.
+    SLOT_TIME_RE.get_or_init(|| {
+        Regex::new(r"\d{1,2}:\d{2}:\d{2}").expect("SLOT_TIME_RE must compile")
+    })
+}
+
+fn py_word_re() -> &'static Regex {
+    // Python str \w = str.isalnum() + "_": categories L* and N* plus underscore.
+    // NOT Rust regex [^\W]: the regex crate's \w includes \p{M} (marks), so Thai
+    // vowel signs (Mn, e.g. U+0E35) count as word there but NOT in Python.
+    // Measured on CPython 3.14 (t14 selftest3): marks pyword=False, Lo/Nd=True;
+    // grid equivalence "boundary iff both sides non-word" held on all combos.
+    PY_WORD_RE.get_or_init(|| Regex::new(r"[\p{L}\p{N}_]").expect("PY_WORD_RE must compile"))
+}
+
+/// True when ch is a Unicode word char (Python \w semantics).
+fn py_word(ch: char) -> bool {
+    let mut buf = [0u8; 4];
+    py_word_re().is_match(ch.encode_utf8(&mut buf))
+}
+
+fn py_word_before(line: &str, byte_idx: usize) -> bool {
+    line[..byte_idx].chars().next_back().is_some_and(py_word)
+}
+
+fn py_word_after(line: &str, byte_idx: usize) -> bool {
+    line[byte_idx..].chars().next().is_some_and(py_word)
 }
 
 fn digit_run_re() -> &'static Regex {
@@ -99,13 +144,14 @@ fn error_re() -> &'static Regex {
 }
 
 fn benign_re() -> &'static Regex {
-    // signals._BENIGN_RE: leading (?<![A-Za-z0-9_]) -> (?:^|[^A-Za-z0-9_]).
-    // Used only for .sub(" ", probe) before ERROR search (see fault_batch);
-    // consuming the guard char into the replaced span is harmless there since
-    // the span becomes a space either way.
+    // signals._BENIGN_RE: leading (?<![A-Za-z0-9_]) -> capture guard char so
+    // fault_line can restore it ("$1 "). Python's lookbehind consumes nothing,
+    // so the char before a benign phrase (Thai mark, letter, digit...) must
+    // survive the strip — deleting it swallowed real fault words glued to the
+    // phrase (e.g. "ผิดพลาดerror-handling").
     BENIGN_RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(?:^|[^A-Za-z0-9_])(?:no\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|fail|fails|exception|exceptions|fault|faults|panic|panics|assertion|assertions|issue|issues|problem|problems)|(?:0|zero)\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|exception|exceptions|issue|issues|problem|problems)|without\s+(?:error|errors|warning|warnings|warn|warns|failure|failures)|error[- ](?:handling|policy|recovery|detection|reporting|checking|tracking|summary|count|counts|free|bound|bounds|tolerant|correction))",
+            r"(?i)(^|[^A-Za-z0-9_])(?:no\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|fail|fails|exception|exceptions|fault|faults|panic|panics|assertion|assertions|issue|issues|problem|problems)|(?:0|zero)\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|exception|exceptions|issue|issues|problem|problems)|without\s+(?:error|errors|warning|warnings|warn|warns|failure|failures)|error[- ](?:handling|policy|recovery|detection|reporting|checking|tracking|summary|count|counts|free|bound|bounds|tolerant|correction))",
         )
         .expect("BENIGN_RE must compile")
     })
@@ -139,7 +185,9 @@ fn fault_line(line: &str) -> bool {
     if pass_verdict_re().is_match(line) && !hard_fail_re().is_match(line) {
         return false;
     }
-    let probe = benign_re().replace_all(line, " ");
+    // "$1 " restores the captured guard char ("" at line start) then a space,
+    // mirroring Python's zero-width lookbehind strip.
+    let probe = benign_re().replace_all(line, "$1 ");
     error_re().is_match(&probe)
 }
 
@@ -241,23 +289,51 @@ fn is_value_line_batch(lines: Vec<String>) -> Vec<bool> {
 
 /// Merge-scanner port of SLOT_RE.sub("{}"): earliest start wins, tie -> nodigit
 /// (Python alternation order); a chosen match blocks overlapping events whole.
+/// Time matches use Python \w boundary semantics (py_word_*); the old version
+/// inherited Rust regex \b, which splits glued Thai-mark timestamps wrongly.
 /// Proven 20,035/20,035 identical vs Python in prove_merge.py (seed 42 corpus).
 fn slot_sub(line: &str) -> String {
-    let nd: Vec<(usize, usize)> = slot_nodigit_re()
-        .find_iter(line)
-        .map(|m| (m.start(), m.end()))
-        .collect();
+    let has_non_ascii = !line.is_ascii();
+    let nd: Vec<(usize, usize)> = if has_non_ascii {
+        slot_notime_re()
+            .find_iter(line)
+            .map(|m| (m.start(), m.end()))
+            .collect()
+    } else {
+        slot_nodigit_re()
+            .find_iter(line)
+            .map(|m| (m.start(), m.end()))
+            .collect()
+    };
+    let tm: Vec<(usize, usize)> = if has_non_ascii {
+        slot_time_re()
+            .find_iter(line)
+            .filter(|m| {
+                !py_word_before(line, m.start()) && !py_word_after(line, m.end())
+            })
+            .map(|m| (m.start(), m.end()))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let dg: Vec<(usize, usize)> = digit_run_re()
         .find_iter(line)
         .map(|m| (m.start(), m.end()))
         .collect();
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0usize;
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < nd.len() || j < dg.len() {
+    let (mut i, mut j, mut k) = (0usize, 0usize, 0usize);
+    while i < nd.len() || j < tm.len() || k < dg.len() {
         let ns = if i < nd.len() { Some(nd[i].0) } else { None };
-        let ds = if j < dg.len() { Some(dg[j].0) } else { None };
-        let take_nd = ns.is_some() && (ds.is_none() || ns.unwrap() <= ds.unwrap());
+        let ts = if j < tm.len() { Some(tm[j].0) } else { None };
+        let ds = if k < dg.len() { Some(dg[k].0) } else { None };
+        // Priority: earliest start; tie -> nodigit (nd), then time (tm), then digit.
+        let take_nd = ns.is_some()
+            && (ds.is_none() || ns.unwrap() <= ds.unwrap())
+            && (ts.is_none() || ns.unwrap() <= ts.unwrap());
+        let take_tm = !take_nd
+            && ts.is_some()
+            && (ds.is_none() || ts.unwrap() <= ds.unwrap());
         if take_nd {
             let (a, b) = nd[i];
             i += 1;
@@ -267,12 +343,27 @@ fn slot_sub(line: &str) -> String {
             out.push_str(&line[cursor..a]);
             out.push_str("{}");
             cursor = b;
-            while j < dg.len() && dg[j].0 < b {
+            while j < tm.len() && tm[j].0 < b {
                 j += 1;
             }
-        } else {
-            let (a, b) = dg[j];
+            while k < dg.len() && dg[k].0 < b {
+                k += 1;
+            }
+        } else if take_tm {
+            let (a, b) = tm[j];
             j += 1;
+            if a < cursor {
+                continue;
+            }
+            out.push_str(&line[cursor..a]);
+            out.push_str("{}");
+            cursor = b;
+            while k < dg.len() && dg[k].0 < b {
+                k += 1;
+            }
+        } else {
+            let (a, b) = dg[k];
+            k += 1;
             if a < cursor {
                 continue;
             }
@@ -281,6 +372,9 @@ fn slot_sub(line: &str) -> String {
             cursor = b;
             while i < nd.len() && nd[i].0 < b {
                 i += 1;
+            }
+            while j < tm.len() && tm[j].0 < b {
+                j += 1;
             }
         }
     }
