@@ -35,6 +35,64 @@ except Exception:
     pass
 
 
+# Rust-only hot patterns (t11): is_exempt / value-line / slot-sub live in the
+# trimtok_fast extension. There is NO Python fallback by design — if the
+# vendored binary for this CPython/platform is missing, run
+# `python scripts/build_fast.py` (needs cargo: https://rustup.rs).
+def _load_fast() -> Any:
+    """Import trimtok_fast; raise an actionable error naming the build step."""
+    try:
+        from . import trimtok_fast as _tf
+    except ImportError:
+        try:
+            from trimtok import trimtok_fast as _tf  # type: ignore
+        except ImportError as _e:
+            raise ImportError(
+                "trimtok_fast extension missing for this CPython/platform. "
+                "Build it: python scripts/build_fast.py  (needs cargo: https://rustup.rs) "
+                "— is_exempt/value-line/slot-sub have no Python fallback."
+            ) from _e
+    return _tf
+
+
+_FAST = _load_fast()
+template_scan_batch = _FAST.template_scan_batch
+
+
+def _surrogate_safe(lines: list[str]) -> list[str]:
+    """Return lines encodable to UTF-8; lone surrogates become U+FFFD."""
+    safe: list[str] = []
+    for _l in lines:
+        try:
+            _l.encode("utf-8")
+            safe.append(_l)
+        except UnicodeEncodeError:
+            safe.append(_l.encode("utf-8", "replace").decode("utf-8"))
+    return safe
+
+
+def _scan_batch(lines: list[str]) -> tuple[list[bool], list[bool], list[str]]:
+    """One FFI crossing: (exempt, value_line, slot_sub) per line, surrogate-safe."""
+    safe = _surrogate_safe(lines)
+    return _FAST.template_scan_batch(safe)
+
+
+def _scan_batch2(
+    raw_lines: list[str], norm_lines: list[str]
+) -> tuple[list[bool], list[bool], list[str]]:
+    """Two-input batch: exempt/value on raw lines, slot-sub on normalized lines.
+
+    Fold loops check the value pattern against the original line but build
+    template keys from the normalized line, so both views must cross the FFI
+    boundary together. Input lists must have equal length.
+    """
+    if len(raw_lines) != len(norm_lines):
+        raise ValueError("_scan_batch2 requires equal-length raw/norm inputs")
+    return _FAST.template_scan_batch2(
+        _surrogate_safe(raw_lines), _surrogate_safe(norm_lines)
+    )
+
+
 # ---------------------------------------------------------------------------
 # 1. BPE Token Estimator & Fast JSON
 # ---------------------------------------------------------------------------
@@ -285,12 +343,7 @@ def has_persisted_stubs(text: str) -> bool:
     except Exception:
         return False
 
-SLOT_RE = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"|<TAG>|<UUID>|<SESS>|<TS>|\b\d{1,2}:\d{2}:\d{2}\b"
-    r"|(?<!\d)\d+",
-    re.I,
-)
+# SLOT_RE pattern now lives in rust/trimtok_fast (t11 Rust-only); see _load_fast above.
 
 LEGEND_FOLD = "[tt:legend] Fold markers: [repeated Nx], [@#ref] (xN = N lines). Full originals in CCR via trimtok_retrieve."
 LEGEND_TOON = (
@@ -439,26 +492,21 @@ def headtail_head(kept_head: int, kept_tail: int, omitted: int, ref: str) -> str
     return f"[tt:headtail omitted={omitted} #{ref}]"
 
 
-_EXEMPT_RE = re.compile(
-    r"(?i)port\s+\d{2,5}|(?<!\d):\d{2,5}\b|[0-9a-f]{7,40}|"
-    r"\b\d{3,}\s+(errors|lines|files|rows|tests|passed|failed)\b"
-)
-
-
-_VALUE_LINE_RE = re.compile(
-    # Only a bare assignment (`PORT=8080`) is a config value that must not share a
-    # template key. The old `=\s*\d+` matched anywhere, so every access-log line
-    # (`status=200 user=42 ...`) was vetoed too: measured on 149 real payloads the
-    # lane saved 30,235 chars with it and 64,744 without, same yield as deleting it.
-    r"(?i)port\s+\d{2,5}|^\s*[A-Za-z_][\w.]*\s*=\s*\d+\s*$",
-)
+# _EXEMPT_RE / _VALUE_LINE_RE patterns now live in rust/trimtok_fast (t11 Rust-only).
 
 
 def is_exempt(line: str) -> bool:
+    """True when a line carries a volatile slot value or TRIMTOK_KEEP marker.
+
+    Thin wrapper over the Rust trimtok_fast.is_exempt (single-line path used
+    outside fold loops; fold loops use _scan_batch). Never raises: lone
+    surrogates are replaced before the FFI crossing.
+    """
     try:
-        if (line or "").startswith("TRIMTOK_KEEP:"):
-            return True
-        return bool(_EXEMPT_RE.search(line or ""))
+        if not line:
+            return False
+        safe = _surrogate_safe([line])[0]
+        return bool(_FAST.is_exempt(safe))
     except Exception:
         return False
 

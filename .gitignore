@@ -44,3 +44,8 @@ nr-db-*/
 nr-db2-*/
 trimtok-agy-hooks/
 tt-agy-hooks-*/
+
+# Rust extension: source under rust/ is committed; build output is not.
+/rust/trimtok_fast/target/
+# Vendored extension binary shipped for git-clone distribution (Rust-only, no fallback).
+!trimtok/trimtok_fast.cp314-win_amd64.pyd

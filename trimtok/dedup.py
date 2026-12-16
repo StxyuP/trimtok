@@ -17,15 +17,15 @@ try:
         LEGEND_TOON as _TOON_LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        SLOT_RE as _SLOT_RE,
+        _scan_batch2,
         adaptive_tool_head,
         estimate_bpe_gain,
         estimate_tokens,
         fast_json_loads,
         headtail_head,
         is_exempt,
+        is_exempt as _signals_is_exempt,
         is_important,
-        _VALUE_LINE_RE,
         masked,
         seen_line,
         seen_lines,
@@ -44,15 +44,15 @@ except ImportError:
         LEGEND_TOON as _TOON_LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        SLOT_RE as _SLOT_RE,
+        _scan_batch2,
         adaptive_tool_head,
         estimate_bpe_gain,
         estimate_tokens,
         fast_json_loads,
         headtail_head,
         is_exempt,
+        is_exempt as _signals_is_exempt,
         is_important,
-        _VALUE_LINE_RE,
         masked,
         seen_line,
         seen_lines,
@@ -415,9 +415,10 @@ def _intra_template_key(line: str) -> str:
     if len(norm) < 20:
         return ""
     # Distinct port/config values must not collapse into one template key.
-    if _VALUE_LINE_RE.search(line or ""):
+    _exempt, is_value, keys = _scan_batch2([line or ""], [norm])
+    if is_value[0]:
         return ""
-    key = _SLOT_RE.sub("{}", norm)
+    key = keys[0]
     if len(key) < 20:
         return ""
     if "{}" not in key:
@@ -430,22 +431,46 @@ def _fold_intra_templates(
 ) -> tuple[str, int]:
     lines = text.split("\n")
     groups: dict[str, list[int]] = {}
-    for idx, line in enumerate(lines):
-        if deadline is not None and (idx & 511) == 0:
+    use_batch = is_exempt is _signals_is_exempt
+    for start in range(0, len(lines), 512):
+        if deadline is not None:
             deadline.check()
-        if (
-            not line.strip()
-            # A huge single line is data: 30+ regexes over it cost 465ms.
-            or len(line) > _MAX_TEMPLATE_LINE
-            or line.startswith("[tt:")
-            or line.startswith(_KEEP_PREFIX)
-            or is_exempt(line)
-            or is_important(line)
-        ):
+        cand_idx: list[int] = []
+        raw_lines: list[str] = []
+        norms: list[str] = []
+        for offset, line in enumerate(lines[start : start + 512]):
+            if (
+                not line.strip()
+                # A huge single line is data: 30+ regexes over it cost 465ms.
+                or len(line) > _MAX_TEMPLATE_LINE
+                or line.startswith("[tt:")
+                or line.startswith(_KEEP_PREFIX)
+                or is_important(line)
+            ):
+                continue
+            norm = line.strip()
+            if len(norm) < 20:
+                continue
+            cand_idx.append(start + offset)
+            raw_lines.append(line)
+            norms.append(norm)
+        if not cand_idx:
             continue
-        key = _intra_template_key(line)
-        if key:
-            groups.setdefault(key, []).append(idx)
+        if use_batch:
+            exempts, values, keys = _scan_batch2(raw_lines, norms)
+            for j, idx in enumerate(cand_idx):
+                if exempts[j] or values[j]:
+                    continue
+                key = keys[j]
+                if len(key) >= 20 and "{}" in key:
+                    groups.setdefault(key, []).append(idx)
+        else:
+            for j, idx in enumerate(cand_idx):
+                if is_exempt(raw_lines[j]):
+                    continue
+                key = _intra_template_key(raw_lines[j])
+                if key:
+                    groups.setdefault(key, []).append(idx)
     big = {k: v for k, v in groups.items() if len(v) >= 3}
     if not big:
         return text, 0

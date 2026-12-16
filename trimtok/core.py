@@ -51,12 +51,12 @@ try:
         LEGEND_FOLD as LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        SLOT_RE as _SLOT_RE,
+        _scan_batch2,
         Deadline,
         fast_json_loads,
         is_exempt,
+        is_exempt as _signals_is_exempt,
         is_important,
-        _VALUE_LINE_RE,
         strip_ansi,
         adaptive_terminal_head,
         score_anchor_preservation,
@@ -70,12 +70,12 @@ except (ImportError, ValueError):
         LEGEND_FOLD as LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        SLOT_RE as _SLOT_RE,
+        _scan_batch2,
         Deadline,
         fast_json_loads,
         is_exempt,
+        is_exempt as _signals_is_exempt,
         is_important,
-        _VALUE_LINE_RE,
         strip_ansi,
         adaptive_terminal_head,
         score_anchor_preservation,
@@ -124,9 +124,10 @@ def _template_key(line: str) -> str:
     if len(norm) < 20:
         return ""
     # Distinct port/config values must not share a template key.
-    if _VALUE_LINE_RE.search(line or ""):
+    _exempt, is_value, keys = _scan_batch2([line or ""], [norm])
+    if is_value[0]:
         return ""
-    key = _SLOT_RE.sub("{}", norm)
+    key = keys[0]
     if len(key) < 20:
         return ""
     return key
@@ -138,14 +139,41 @@ def _fold_templates(
 ) -> tuple[list[tuple[str, bool]], int, int]:
     """Fold scattered same-template runs, keeping the first of each group."""
     groups: dict[str, list[int]] = {}
-    for idx, (line, important) in enumerate(flagged):
-        if deadline is not None and (idx & 511) == 0:
+    # Batch path unless a test patches trimtok.core.is_exempt; then honour the
+    # patched callable per line (identity check against the signals import).
+    use_batch = is_exempt is _signals_is_exempt
+    for start in range(0, len(flagged), 512):
+        if deadline is not None:
             deadline.check()
-        if important or is_exempt(line):
+        cand_idx: list[int] = []
+        raw_lines: list[str] = []
+        norms: list[str] = []
+        for offset, (line, important) in enumerate(flagged[start : start + 512]):
+            if important:
+                continue
+            norm = _normalize_line(line)
+            if len(norm) < 20:
+                continue
+            cand_idx.append(start + offset)
+            raw_lines.append(line)
+            norms.append(norm)
+        if not cand_idx:
             continue
-        key = _template_key(line)
-        if key:
-            groups.setdefault(key, []).append(idx)
+        if use_batch:
+            exempts, values, keys = _scan_batch2(raw_lines, norms)
+            for j, idx in enumerate(cand_idx):
+                if exempts[j] or values[j]:
+                    continue
+                key = keys[j]
+                if len(key) >= 20:
+                    groups.setdefault(key, []).append(idx)
+        else:
+            for j, idx in enumerate(cand_idx):
+                if is_exempt(raw_lines[j]):
+                    continue
+                key = _template_key(raw_lines[j])
+                if key:
+                    groups.setdefault(key, []).append(idx)
     big = {k: v for k, v in groups.items() if len(v) >= 3}
     if not big:
         return flagged, 0, 0
