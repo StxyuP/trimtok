@@ -1,0 +1,238 @@
+{
+ "id": "t3-token-cut",
+ "date": "2026-12-16",
+ "base_commit": "f60d1b9",
+ "verdict": "NO-CHANGE (measured): neither knob is worth moving against its fence",
+ "method": {
+  "corpus": "real CCR chunks (~/.trimtok/trimtok_ccr_v2.sqlite3, chunks table), _decompress_payload from trimtok.ccr, read-only SELECT",
+  "replay": "trimtok.dedup.compress_tool_result(tool='read_file', args path=probe.py [t3b also offset=1/limit=2000 full-read], fresh session_id per payload per arm = cold read)",
+  "arms": "t3: min_chars 2048 (prod) vs 1024 (param only, no source edit). t3b: _CODE_SKELETON_MIN_CHARS 4096 vs 2048 via in-memory monkeypatch of trimtok.dedup_file_lane + trimtok.dedup re-export; restored to 4096 after. No repo source was edited.",
+  "safety_note": "compress may CCR-put originals during replay; put is content-addressed/idempotent (existing sha -> created_at update), so no new content classes are introduced."
+ },
+ "telemetry_snapshot": {
+  "source": "~/.trimtok/usage.jsonl probe at sweep time (fields before/after/saved/reason/tool/ms)",
+  "passthrough_reference": {
+   "n": 455,
+   "before_chars": 1828329,
+   "saved_chars": 0,
+   "by_reason_chars": {
+    "targeted_slice": 1201804,
+    "skeleton_no_gain": 285587,
+    "small": 171897,
+    "below_skeleton_min": 93810,
+    "anti_poison": 57214,
+    "skeleton_budget": 18017
+   },
+   "by_reason_n": {
+    "targeted_slice": 237,
+    "small": 134,
+    "skeleton_no_gain": 32,
+    "below_skeleton_min": 30,
+    "anti_poison": 19,
+    "skeleton_budget": 3
+   }
+  },
+  "note": "targeted_slice (65.7% of ref-verbatim chars) is verbatim-by-design (dedup_file_lane.py:150-168,385-402); skeleton_no_gain is the gate deciding outline/skeleton does not pay. Overall probe window before=5,143,275 saved=892,127 (17.3%)."
+ },
+ "arm_min_chars": {
+  "summary": {
+   "min2048": {
+    "n": 3358,
+    "before_chars": 16680589,
+    "saved_chars": 2311981,
+    "saved_pct": 13.86,
+    "ok_gate": 185,
+    "median_ms": 3.28,
+    "mean_ms": 5.43
+   },
+   "min1024": {
+    "n": 3358,
+    "before_chars": 16680589,
+    "saved_chars": 2311981,
+    "saved_pct": 13.86,
+    "ok_gate": 185,
+    "median_ms": 3.1,
+    "mean_ms": 5.01
+   }
+  },
+  "delta_saved_chars": 0,
+  "changed_payloads": 0,
+  "bands_2048": {
+   "2k-4k": {
+    "n": 1492,
+    "before": 4362347,
+    "saved2048": 0,
+    "gates2048": {
+     "passthrough_reference": 1445,
+     "passthrough_policy": 12,
+     "passthrough_sentinel": 35
+    },
+    "reasons2048": {
+     "below_skeleton_min": 1114,
+     "targeted_slice": 331,
+     "patch_payload": 12,
+     "sentinel": 35
+    }
+   },
+   "4k-12k": {
+    "n": 1353,
+    "before": 9070718,
+    "saved2048": 163867,
+    "gates2048": {
+     "passthrough_reference": 1270,
+     "ok": 51,
+     "passthrough_policy": 28,
+     "passthrough_sentinel": 4
+    },
+    "reasons2048": {
+     "skeleton_no_gain": 1003,
+     "targeted_slice": 267,
+     "None": 51,
+     "patch_payload": 28,
+     "sentinel": 4
+    }
+   },
+   "12k-30k": {
+    "n": 163,
+    "before": 2777798,
+    "saved2048": 2148114,
+    "gates2048": {
+     "ok": 134,
+     "passthrough_reference": 21,
+     "passthrough_policy": 8
+    },
+    "reasons2048": {
+     "skeleton_no_gain": 117,
+     "None": 17,
+     "targeted_slice": 21,
+     "patch_payload": 8
+    }
+   },
+   "1k-2k": {
+    "n": 262,
+    "before": 402695,
+    "saved2048": 0,
+    "gates2048": {
+     "passthrough_reference": 262
+    },
+    "reasons2048": {
+     "small": 262
+    }
+   },
+   "512-1k": {
+    "n": 88,
+    "before": 67031,
+    "saved2048": 0,
+    "gates2048": {
+     "passthrough_reference": 88
+    },
+    "reasons2048": {
+     "small": 88
+    }
+   }
+  },
+  "shelf_1k_2k": {
+   "n": 262,
+   "before_chars": 402695,
+   "result": "all 262 stay passthrough_reference at saved=0 in BOTH arms; reason flips small -> targeted_slice/below_skeleton_min (handler-direct replay), saved stays 0"
+  },
+  "root_cause": "is_small (len < min_chars, dedup_file_lane.py:305) is only the first fence; below it sits _CODE_SKELETON_MIN_CHARS=4096 (dedup_file_lane.py:38) and the targeted_slice verbatim contract. Lowering min_chars relabels, never folds."
+ },
+ "arm_code_min": {
+  "summary": {
+   "code4096": {
+    "code_min": 4096,
+    "n": 2870,
+    "before_chars": 13517340,
+    "saved_chars": 164823,
+    "ok_gate": 52,
+    "median_ms": 4.14
+   },
+   "code2048": {
+    "code_min": 2048,
+    "n": 2870,
+    "before_chars": 13517340,
+    "saved_chars": 180293,
+    "ok_gate": 67,
+    "median_ms": 3.44
+   }
+  },
+  "delta_saved_chars": 15470,
+  "bands": {
+   "4k-8k": {
+    "n": 1008,
+    "before": 5689435,
+    "delta_saved": -749,
+    "g4096": {
+     "passthrough_reference/skeleton_no_gain": 762,
+     "ok/None": 33,
+     "passthrough_reference/targeted_slice": 192,
+     "passthrough_policy/patch_payload": 17,
+     "passthrough_sentinel/sentinel": 4
+    },
+    "g2048": {
+     "passthrough_reference/skeleton_no_gain": 760,
+     "ok/None": 32,
+     "passthrough_reference/targeted_slice": 192,
+     "passthrough_reference/ccr_unavailable": 3,
+     "passthrough_policy/patch_payload": 17,
+     "passthrough_sentinel/sentinel": 4
+    }
+   },
+   "2k-4k": {
+    "n": 1511,
+    "before": 4410717,
+    "delta_saved": 16219,
+    "g4096": {
+     "passthrough_reference/targeted_slice": 333,
+     "passthrough_reference/below_skeleton_min": 1119,
+     "passthrough_reference/small": 12,
+     "passthrough_policy/patch_payload": 12,
+     "passthrough_sentinel/sentinel": 35
+    },
+    "g2048": {
+     "passthrough_reference/targeted_slice": 333,
+     "passthrough_reference/skeleton_no_gain": 1103,
+     "passthrough_reference/small": 12,
+     "ok/None": 16,
+     "passthrough_policy/patch_payload": 12,
+     "passthrough_sentinel/sentinel": 35
+    }
+   },
+   "8k-12k": {
+    "n": 351,
+    "before": 3417188,
+    "delta_saved": 0,
+    "g4096": {
+     "passthrough_reference/targeted_slice": 75,
+     "passthrough_reference/skeleton_no_gain": 246,
+     "ok/None": 19,
+     "passthrough_policy/patch_payload": 11
+    },
+    "g2048": {
+     "passthrough_reference/targeted_slice": 75,
+     "passthrough_reference/skeleton_no_gain": 246,
+     "ok/None": 19,
+     "passthrough_policy/patch_payload": 11
+    }
+   }
+  },
+  "newly_ok": {
+   "n": 16,
+   "of_band_2k_4k": 1511,
+   "saved_range": [
+    302,
+    2056
+   ],
+   "body_survival_min": 0.4,
+   "body_survival_median": 0.77
+  },
+  "relabel_only": "in 2k-4k, 1103 payloads move below_skeleton_min -> skeleton_no_gain at saved=0 (skeleton tried, gate says no-gain) — the fence relocates, volume does not fold",
+  "negative_band": "4k-8k delta is -749 chars (one fewer ok at 2048) — noise-level regression"
+ },
+ "decision": {
+  "min_chars": "KEEP 2048 (default at dedup.py:942 / core lane). Delta measured 0 chars on 3,358 payloads.",
+  "code_skeleton_min": "KEEP 4096 (dedup_file_lane.py:38). Delta +15,470 chars = +0.11pp of 13,517,340-char 2k-12k intake; only 16/1511 payloads in the target band newly fold. Not worth weakening the mid-band comprehension protection (skel_body_lines 15 for <12k, dedup_file_lane.py:437-447) or colliding with the A2 sub-12k verbatim contract (dedup_file_lane.py:591-599).",
+  "where_savings_actually_are": ">=12k band already saves 77.3% in replay (2,148,114 of 2,777,798 chars); ref-verbatim volume is dominated by intentional verbatim (targeted_slice 1.20M chars/7d-probe) which must not be folded."
+ }
+}
