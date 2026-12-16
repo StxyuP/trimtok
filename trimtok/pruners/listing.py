@@ -6,6 +6,8 @@ output, not corruption.
 
 from __future__ import annotations
 
+from ..signals import _FAST
+
 
 def group_directory_siblings(lines: list[str], threshold: int = 5) -> list[str]:
     """Collapse sibling files that share a directory into one grouped anchor.
@@ -14,30 +16,8 @@ def group_directory_siblings(lines: list[str], threshold: int = 5) -> list[str]:
     ``dir (N files modified) [tt:grouped]`` line at its first entry; every other
     line passes through unchanged. Returns the input list when no directory
     reaches the threshold.
+
+    Rust-only (Phase 1a): the body lives in ``trimtok_fast``. There is no
+    Python fallback — build the extension with ``python scripts/build_fast.py``.
     """
-    parsed = []
-    dir_counts: dict[str, int] = {}
-    for l in lines:
-        parts = l.strip().split()
-        if len(parts) >= 2 and "/" in parts[-1]:
-            pfx = l[:l.rfind(parts[-1])]
-            fpath = parts[-1]
-            pdir = fpath[:fpath.rfind("/") + 1]
-            parsed.append((pfx, pdir, fpath, l))
-            dir_counts[pdir] = dir_counts.get(pdir, 0) + 1
-        else:
-            parsed.append(("", "", "", l))
-
-    if not any(c >= threshold for c in dir_counts.values()):
-        return lines
-
-    emitted_dirs = set()
-    result = []
-    for pfx, pdir, fpath, orig in parsed:
-        if pdir and dir_counts.get(pdir, 0) >= threshold:
-            if pdir not in emitted_dirs:
-                emitted_dirs.add(pdir)
-                result.append(f"{pfx}{pdir} ({dir_counts[pdir]} files modified) [tt:grouped]")
-        else:
-            result.append(orig)
-    return result
+    return _FAST.group_directory_siblings(lines, threshold)

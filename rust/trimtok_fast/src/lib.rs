@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use regex::Regex;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 static EXEMPT_RE: OnceLock<Regex> = OnceLock::new();
@@ -462,9 +463,91 @@ fn fuzzy_batch(strings: Vec<String>, pairs: Vec<(usize, usize)>) -> Vec<f64> {
         .collect()
 }
 
+/// Python `str.split()` whitespace: Unicode White_Space **plus** U+001C..U+001F,
+/// which Rust's `char::is_whitespace` excludes. Keeping this exact is what makes
+/// the port byte-identical on lines carrying ASCII file/group/record/unit
+/// separators.
+fn py_is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// `s.split()` in Python: runs of whitespace separate, empty fields are dropped.
+fn py_split_whitespace(s: &str) -> Vec<&str> {
+    s.split(py_is_space).filter(|t| !t.is_empty()).collect()
+}
+
+/// Port of `pruners.listing.group_directory_siblings` (Phase 1a).
+///
+/// A directory holding at least `threshold` entries collapses into a single
+/// `dir (N files modified) [tt:grouped]` line at its first entry; every other
+/// line passes through unchanged. Returns the input unchanged when no
+/// directory reaches the threshold.
+#[pyfunction]
+#[pyo3(signature = (lines, threshold=5))]
+fn group_directory_siblings(lines: Vec<String>, threshold: i64) -> Vec<String> {
+    struct Parsed {
+        pfx: String,
+        pdir: String,
+        orig: String,
+    }
+
+    let mut parsed: Vec<Parsed> = Vec::with_capacity(lines.len());
+    let mut dir_counts: HashMap<String, i64> = HashMap::new();
+
+    for l in &lines {
+        let parts = py_split_whitespace(l);
+        let mut handled = false;
+        if parts.len() >= 2 {
+            let fpath = parts[parts.len() - 1];
+            if fpath.contains('/') {
+                if let Some(idx) = l.rfind(fpath) {
+                    let slash = fpath.rfind('/').unwrap_or(0);
+                    let pdir = &fpath[..slash + 1];
+                    *dir_counts.entry(pdir.to_string()).or_insert(0) += 1;
+                    parsed.push(Parsed {
+                        pfx: l[..idx].to_string(),
+                        pdir: pdir.to_string(),
+                        orig: l.clone(),
+                    });
+                    handled = true;
+                }
+            }
+        }
+        if !handled {
+            parsed.push(Parsed {
+                pfx: String::new(),
+                pdir: String::new(),
+                orig: l.clone(),
+            });
+        }
+    }
+
+    if !dir_counts.values().any(|&c| c >= threshold) {
+        return lines;
+    }
+
+    let mut emitted: HashSet<String> = HashSet::new();
+    let mut result: Vec<String> = Vec::with_capacity(lines.len());
+    for p in &parsed {
+        let count = dir_counts.get(&p.pdir).copied().unwrap_or(0);
+        if !p.pdir.is_empty() && count >= threshold {
+            if emitted.insert(p.pdir.clone()) {
+                result.push(format!(
+                    "{}{} ({} files modified) [tt:grouped]",
+                    p.pfx, p.pdir, count
+                ));
+            }
+        } else {
+            result.push(p.orig.clone());
+        }
+    }
+    result
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
+    m.add_function(wrap_pyfunction!(group_directory_siblings, m)?)?;
     m.add_function(wrap_pyfunction!(is_exempt_batch, m)?)?;
     m.add_function(wrap_pyfunction!(is_value_line, m)?)?;
     m.add_function(wrap_pyfunction!(is_value_line_batch, m)?)?;

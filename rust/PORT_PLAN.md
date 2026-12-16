@@ -55,10 +55,22 @@ case-folding semantics must be pinned by fuzz, with the U+0130 case as a require
 
 ## Phases
 
-1. **`pruners/` package** — 7 modules, 1,104 lines, 22 regexes, no regex blockers.
+1. **`pruners/` package** — 7 modules, 1,084 lines, 22 regexes, no regex blockers.
    Largest regex surface and on the hot path. `skeleton.py` additionally depends on
    Python's `ast`, so `smart_skeletonize_code` needs a parser decision before it can
    move; the other six modules port as-is.
+
+   | order | module | lines | regexes | state |
+   |---|---|---|---|---|
+   | 1a | `listing.py` | 23 | 0 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, gate 32/32 |
+   | 1b | `diff.py` | 73 | 2 | next |
+   | 1c | `test_runner.py` | 104 | 8 | queued |
+   | 1d | `traceback.py` | 181 | 4 | queued |
+   | 1e | `search.py` | 187 | 4 | queued (already calls Rust `fault_batch`) |
+   | 1f | `fold.py` | 225 | 2 | queued |
+   | 1g | `skeleton.py` | 261 | 2 | blocked on the `ast`/parser decision |
+
+   (`__init__.py` facade: 30 lines, 0 regexes, not ported.)
 2. **`policy.py` + `guard.py` + `filters.py`** — security boundary and guards. The
    literal-prefilter idea is sound only for the six case-sensitive secret rules; the
    `(?i)` keyword rule keeps the full regex.
@@ -68,9 +80,11 @@ case-folding semantics must be pinned by fuzz, with the U+0130 case as a require
 5. **Cold modules** (`report.py`, `cost.py`, `__main__.py`) — review whether to port at
    all; Rust buys nothing there.
 
-Each phase: port → per-unit differential fuzz (≥ 20,000 cases, 0 mismatches) →
-`check.py` green → delete the Python path in the same commit. No fallback by design,
-matching `_load_fast`.
+Each phase: port → per-unit differential fuzz (≥ 20,000 cases, 0 mismatches, plus a
+mutation check proving the harness can actually fail) → `check.py` green → delete the
+Python path in the same commit. No fallback by design, matching `_load_fast`. The fuzz
+harness itself is not committed — the durable gate is `rust/parity/golden` plus the
+suite — so each phase records its fuzz result in `CHANGELOG.md`.
 
 ## Open decision
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Build the trimtok_fast Rust extension into trimtok/ for this interpreter.
 
-trimtok is Rust-only for the three hot patterns (is_exempt / value-line /
-slot-sub). There is no Python fallback: if the vendored .pyd/.so for your
+trimtok is Rust-only for the hot paths: is_exempt / value-line / slot-sub, the
+normalize / fault-signature / fuzzy / fault batches, and every pruner ported so
+far (see rust/PORT_PLAN.md). There is no Python fallback: if the vendored
+.pyd/.so for your
 CPython x.y x platform is missing, run this script (needs a Rust toolchain:
 https://rustup.rs), then import works. The output name follows
 sysconfig EXT_SUFFIX (e.g. trimtok_fast.cp314-win_amd64.pyd on Windows,
@@ -16,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import tempfile
 
 
 def main() -> int:
@@ -36,7 +39,21 @@ def main() -> int:
         print(f"error: build output missing: {built}", file=sys.stderr)
         return 3
     target = os.path.join(dest_dir, f"trimtok_fast{ext_suffix}")
-    shutil.copy2(built, target)
+    try:
+        shutil.copy2(built, target)
+    except PermissionError:
+        # Windows: a process that already imported trimtok_fast keeps the old
+        # image mapped, so it cannot be overwritten in place (WinError 32). A
+        # rename is allowed, so park the locked image in the OS temp dir and put
+        # the new one in place; the holder keeps running on its old image until
+        # it restarts.
+        parked = os.path.join(
+            tempfile.gettempdir(), f"trimtok_fast.{os.getpid()}.locked{ext_suffix}"
+        )
+        os.replace(target, parked)
+        shutil.copy2(built, target)
+        print(f"note: {target} was mapped by another process; parked the old image at {parked}")
+        print("      that process keeps the old extension until it restarts.")
     print(f"built -> {target}")
     print("verify: python -c \"from trimtok import trimtok_fast; print(trimtok_fast.is_exempt('port 8080'))\"")
     return 0
