@@ -1,0 +1,6 @@
+# Parity goldens are hashed byte-for-byte, so their line endings must not depend
+# on the cloner (core.autocrlf=true would hand out CRLF and break the gate).
+rust/parity/golden/*.json text eol=lf
+rust/parity/golden/*.gz -text
+rust/parity/*.py text eol=lf
+rust/PORT_PLAN.md text eol=lf

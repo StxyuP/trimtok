@@ -39,7 +39,10 @@ def verify_golden_files(expected: dict) -> list[str]:
             continue
         if sha(gzip.decompress(out_path.read_bytes())) != exp["sha256_out"]:
             problems.append(f"{pid}: golden .out.gz does not match manifest")
-        if sha(stats_path.read_bytes()) != exp["sha256_stats"]:
+        # Normalize line endings: core.autocrlf=true hands out CRLF on checkout,
+        # and a hash over raw bytes would call that drift.
+        stats_raw = stats_path.read_bytes().replace(b"\r\n", b"\n")
+        if sha(stats_raw) != exp["sha256_stats"]:
             problems.append(f"{pid}: golden .stats.json does not match manifest")
     return problems
 
