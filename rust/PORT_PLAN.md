@@ -63,7 +63,7 @@ case-folding semantics must be pinned by fuzz, with the U+0130 case as a require
    | order | module | lines | regexes | state |
    |---|---|---|---|---|
    | 1a | `listing.py` | 23 | 0 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, gate 32/32 |
-   | 1b | `diff.py` | 73 | 2 | next |
+   | 1b | `diff.py` | 73 | 2 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, byte-length mutant caught, gate 32/32 |
    | 1c | `test_runner.py` | 104 | 8 | queued |
    | 1d | `traceback.py` | 181 | 4 | queued |
    | 1e | `search.py` | 187 | 4 | queued (already calls Rust `fault_batch`) |
@@ -85,6 +85,13 @@ mutation check proving the harness can actually fail) → `check.py` green → d
 Python path in the same commit. No fallback by design, matching `_load_fast`. The fuzz
 harness itself is not committed — the durable gate is `rust/parity/golden` plus the
 suite — so each phase records its fuzz result in `CHANGELOG.md`.
+
+Latency note (measured 2026-12-16): four tests assert wall-clock caps — `under-guard`
+in `tests/test_real_corpus.py:103` (`elapsed_ms < GUARD_MS * 3` = 600 ms), plus
+`test_sprint3_hardening`, `test_torture` and `test_dedup`. On a saturated box they go
+red regardless of the port: with parallel `cargo` builds on 4 CPUs the same four failed
+on the pre-1b clone `75be947` as on the 1b tree, and all 386 non-timing tests passed.
+Run the suite on a quiet machine before reading a red as a regression.
 
 ## Open decision
 

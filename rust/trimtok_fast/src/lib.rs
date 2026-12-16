@@ -544,10 +544,127 @@ fn group_directory_siblings(lines: Vec<String>, threshold: i64) -> Vec<String> {
     result
 }
 
+// ---------------------------------------------------------------------------
+// Phase 1b: pruners.diff.prune_unified_diff
+// ---------------------------------------------------------------------------
+
+const MIN_UNCHANGED_RUN: usize = 6;
+const KEEP_CONTEXT: usize = 2;
+const FILE_HDR_PREFIXES: [&str; 8] = [
+    "--- ",
+    "+++ ",
+    "index ",
+    "new file mode",
+    "deleted file mode",
+    "similarity index",
+    "rename from",
+    "rename to",
+];
+
+static DIFF_GIT_RE: OnceLock<Regex> = OnceLock::new();
+static HUNK_HDR_RE: OnceLock<Regex> = OnceLock::new();
+
+fn diff_git_re() -> &'static Regex {
+    DIFF_GIT_RE.get_or_init(|| Regex::new(r"^diff --git a/.* b/.*").unwrap())
+}
+
+fn hunk_hdr_re() -> &'static Regex {
+    // Python compiles this with re.M and uses it both on the whole text
+    // (.search) and per line (.match); `(?m)` gives the same line-start `^`,
+    // and `.` excludes `\n` in both engines.
+    HUNK_HDR_RE
+        .get_or_init(|| Regex::new(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@.*").unwrap())
+}
+
+/// Python `len()` counts characters; Rust `str::len()` counts bytes. Every
+/// length comparison in this port goes through here, otherwise a multibyte
+/// context line changes both the budget truncation and the "did it shrink?"
+/// verdict.
+fn char_len(s: &str) -> usize {
+    s.chars().count()
+}
+
+fn flush_unchanged(out: &mut Vec<String>, buf: &mut Vec<&str>) {
+    if buf.is_empty() {
+        return;
+    }
+    let n = buf.len();
+    if n <= MIN_UNCHANGED_RUN {
+        out.extend(buf.iter().map(|s| (*s).to_string()));
+    } else {
+        out.extend(buf[..KEEP_CONTEXT].iter().map(|s| (*s).to_string()));
+        out.push(format!(
+            "  [... {} unchanged lines ...]",
+            n - KEEP_CONTEXT * 2
+        ));
+        out.extend(buf[n - KEEP_CONTEXT..].iter().map(|s| (*s).to_string()));
+    }
+    buf.clear();
+}
+
+/// Port of `pruners.diff.prune_unified_diff` (Phase 1b).
+///
+/// The Python original wraps everything in `try/except Exception: return text`,
+/// so this port stays panic-free instead of catching: every slice below is
+/// guarded by the same inequalities the Python code relies on.
+#[pyfunction]
+#[pyo3(signature = (text, budget=200))]
+fn prune_unified_diff(text: String, budget: i64) -> String {
+    if text.is_empty() || (!text.contains("diff --git") && !hunk_hdr_re().is_match(&text)) {
+        return text;
+    }
+
+    let git = diff_git_re();
+    let hunk = hunk_hdr_re();
+    let mut out: Vec<String> = Vec::new();
+    {
+        let mut unchanged: Vec<&str> = Vec::new();
+        for line in text.split('\n') {
+            if git.is_match(line) || FILE_HDR_PREFIXES.iter().any(|p| line.starts_with(p)) {
+                flush_unchanged(&mut out, &mut unchanged);
+                out.push(line.to_string());
+            } else if hunk.is_match(line) {
+                flush_unchanged(&mut out, &mut unchanged);
+                out.push(line.to_string());
+            } else if line.starts_with('+') || line.starts_with('-') {
+                flush_unchanged(&mut out, &mut unchanged);
+                out.push(line.to_string());
+            } else if line.starts_with(' ') || line.is_empty() {
+                unchanged.push(line);
+            } else {
+                flush_unchanged(&mut out, &mut unchanged);
+                out.push(line.to_string());
+            }
+        }
+        flush_unchanged(&mut out, &mut unchanged);
+    }
+
+    if budget > 0 && (out.len() as i64) > budget {
+        let b = budget as usize;
+        let head_keep = std::cmp::max(1, b.saturating_sub(std::cmp::max(2, b / 5)));
+        let tail_keep = std::cmp::max(1, b.saturating_sub(head_keep));
+        let omitted_lines = out.len() as i64 - (head_keep + tail_keep) as i64;
+        if omitted_lines > 0 {
+            let tail = out[out.len() - tail_keep..].to_vec();
+            out.truncate(head_keep);
+            out.push(format!("  [... {} diff lines omitted ...]", omitted_lines));
+            out.extend(tail);
+        }
+    }
+
+    let res = out.join("\n");
+    if char_len(&res) < char_len(&text) {
+        res
+    } else {
+        text
+    }
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
     m.add_function(wrap_pyfunction!(group_directory_siblings, m)?)?;
+    m.add_function(wrap_pyfunction!(prune_unified_diff, m)?)?;
     m.add_function(wrap_pyfunction!(is_exempt_batch, m)?)?;
     m.add_function(wrap_pyfunction!(is_value_line, m)?)?;
     m.add_function(wrap_pyfunction!(is_value_line_batch, m)?)?;
