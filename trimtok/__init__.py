@@ -418,6 +418,7 @@ def _excluded_tool(tool_name: Any, ctx: Any) -> bool:
 def _store_original(
     original: str, compressed: str, digest: str, ctx: Any
 ) -> tuple[str, str] | None:
+    """Store the raw payload in CCR and rewrite the header ref to the alias."""
     stored = ccr_put(
         original,
         max_entries=_int_cfg(ctx, "ccr_max_entries", DEFAULT_CCR_MAX_ENTRIES, 10, 100000),
@@ -431,6 +432,19 @@ def _store_original(
         if stored != old_ref:
             compressed = compressed.replace(old_ref, stored)
     return compressed, stored
+
+
+def _store_tier0_rerun(raw: str, ctx: Any) -> str:
+    """Persist a tier0 rerun payload so its pointer resolves; '' on failure."""
+    try:
+        return ccr_put(
+            raw,
+            max_entries=_int_cfg(ctx, "ccr_max_entries", DEFAULT_CCR_MAX_ENTRIES, 10, 100000),
+            max_bytes=_int_cfg(ctx, "ccr_max_bytes", 50 * 1024 * 1024, 1024, 1_000_000_000),
+            ttl_hours=_int_cfg(ctx, "ccr_ttl_hours", DEFAULT_TTL_HOURS, 1, 24 * 30),
+        ) or ""
+    except Exception:
+        return ""
 
 
 def _compile_grep(source: str) -> re.Pattern[str]:
@@ -623,6 +637,8 @@ def _finalize(
     if stats.get("lossless_tier0"):
         # v4.2 Tier 0: nothing was removed, so there is nothing to retrieve --
         # skip the SQLite CCR write entirely and ship the cleaned text.
+        # Exception: a verbatim rerun ships a pointer instead of the body
+        # again, and that pointer must resolve, so store on the rerun only.
         _audit({
             **audit_base,
             "before_chars": stats.get("before_chars"),
@@ -632,6 +648,8 @@ def _finalize(
             "hash": "tier0_lossless",
             "ms": round(float(stats.get("ms", 0.0)), 2),
         }, ctx=ctx)
+        if stats.get("rerun_after_fold"):
+            stats["ccr_ref"] = _store_tier0_rerun(raw, ctx)
         return compressed
     stored = _store_original(raw, compressed, str(stats.get("digest", "")), ctx)
     if stored is None:
