@@ -1,0 +1,246 @@
+{
+ "schema": 1,
+ "id": "rust-ab-2026-12-16 (t16)",
+ "machine": "Windows 11, CPython 3.14 (trimtok_fast cp314-win_amd64), eval_real.py corpus 32 payloads / 1,135,441 chars",
+ "arms": {
+  "head": "0493cf5 (workspace, trimtok_fast loaded)",
+  "base": "19bc6f4 (worktree, pre-Rust Python hot paths)"
+ },
+ "corpus_note": "eval/corpus and eval/eval_real.py are byte-identical between 19bc6f4 and 0493cf5 (git diff empty) — same 32 payloads both arms.",
+ "guard200_3run_alternating": {
+  "head_reduction_med": 72.53,
+  "base_reduction_med": 67.81,
+  "head_ms_total_med": 1663.0,
+  "base_ms_total_med": 1924.0,
+  "head_saved_med": 823487,
+  "base_saved_med": 769932,
+  "head_fails": [
+   0,
+   0,
+   0
+  ],
+  "base_fails": [
+   0,
+   1,
+   0
+  ],
+  "note": "Base run2 had 1 gate-failing payload under load (Deadline(200) trip -> passthrough-ish, reduced 67.81%); treat guard200 ratio as deadline-behavior evidence, not a pure speed claim."
+ },
+ "guard0_3run_alternating": {
+  "guard_ms": 0,
+  "head_reduction_med": 72.53,
+  "base_reduction_med": 72.53,
+  "head_saved_med": 823487,
+  "base_saved_med": 823487,
+  "head_ms_total_med": 2014.8,
+  "base_ms_total_med": 1090.6,
+  "head_ms_p95_med": 191.5,
+  "base_ms_p95_med": 96.9,
+  "head_fails": [
+   0,
+   0,
+   0
+  ],
+  "base_fails": [
+   0,
+   0,
+   0
+  ],
+  "after_differing_payloads": [],
+  "per_payload_ms_med": {
+   "rf-__init__.py": {
+    "head_ms_med": 91.0,
+    "base_ms_med": 55.8
+   },
+   "rf-ccr.py": {
+    "head_ms_med": 48.7,
+    "base_ms_med": 24.5
+   },
+   "rf-changelog": {
+    "head_ms_med": 13.6,
+    "base_ms_med": 8.1
+   },
+   "rf-core.py": {
+    "head_ms_med": 40.6,
+    "base_ms_med": 23.8
+   },
+   "rf-dedup.py": {
+    "head_ms_med": 142.1,
+    "base_ms_med": 71.0
+   },
+   "rf-delta_engine.py": {
+    "head_ms_med": 23.9,
+    "base_ms_med": 13.0
+   },
+   "rf-pruners.py": {
+    "head_ms_med": 41.4,
+    "base_ms_med": 21.9
+   },
+   "rf-readme": {
+    "head_ms_med": 14.9,
+    "base_ms_med": 8.5
+   },
+   "rf-signals.py": {
+    "head_ms_med": 29.4,
+    "base_ms_med": 14.1
+   },
+   "rf-skill-context-compression-maintenance": {
+    "head_ms_med": 0.1,
+    "base_ms_med": 0.1
+   },
+   "rf-skill-grounded-citations": {
+    "head_ms_med": 0.1,
+    "base_ms_med": 0.1
+   },
+   "rf-skill-systematic-debugging": {
+    "head_ms_med": 0.1,
+    "base_ms_med": 0.1
+   },
+   "rf-slice-dedup": {
+    "head_ms_med": 8.7,
+    "base_ms_med": 8.0
+   },
+   "rf-toon_codec.py": {
+    "head_ms_med": 40.1,
+    "base_ms_med": 23.7
+   },
+   "t-ccr-dump": {
+    "head_ms_med": 0.2,
+    "base_ms_med": 0.1
+   },
+   "t-find-py": {
+    "head_ms_med": 0.2,
+    "base_ms_med": 0.1
+   },
+   "t-git-status": {
+    "head_ms_med": 0.2,
+    "base_ms_med": 0.1
+   },
+   "t-grep-def": {
+    "head_ms_med": 41.8,
+    "base_ms_med": 19.2
+   },
+   "t-log-agent": {
+    "head_ms_med": 365.0,
+    "base_ms_med": 264.0
+   },
+   "t-log-errors": {
+    "head_ms_med": 190.5,
+    "base_ms_med": 73.0
+   },
+   "t-log-gateway-stdio": {
+    "head_ms_med": 148.5,
+    "base_ms_med": 56.3
+   },
+   "t-ls-tr": {
+    "head_ms_med": 505.8,
+    "base_ms_med": 326.7
+   },
+   "t-node-eval": {
+    "head_ms_med": 1.5,
+    "base_ms_med": 1.1
+   },
+   "t-npm-ls": {
+    "head_ms_med": 30.8,
+    "base_ms_med": 18.7
+   },
+   "t-pytest-core": {
+    "head_ms_med": 3.7,
+    "base_ms_med": 2.4
+   },
+   "t-pytest-torture": {
+    "head_ms_med": 0.2,
+    "base_ms_med": 0.2
+   },
+   "t-tb-import": {
+    "head_ms_med": 0.1,
+    "base_ms_med": 0.1
+   },
+   "tool-9router-pkg": {
+    "head_ms_med": 5.5,
+    "base_ms_med": 4.5
+   },
+   "tool-plugin-yaml": {
+    "head_ms_med": 4.0,
+    "base_ms_med": 2.3
+   },
+   "tool-skillslist": {
+    "head_ms_med": 8.1,
+    "base_ms_med": 6.5
+   },
+   "tool-skillview": {
+    "head_ms_med": 0.4,
+    "base_ms_med": 0.2
+   },
+   "tool-usage-jsonl": {
+    "head_ms_med": 101.8,
+    "base_ms_med": 96.9
+   }
+  }
+ },
+ "guard200_paired_10cycles": {
+  "head_ms_total_med": 1585.4,
+  "base_ms_total_med": 1616.3,
+  "total_paired_ratio_med": 1.07,
+  "payload_paired_ratio_med": 1.006
+ },
+ "steady_warmup_3proc": {
+  "head_totals": [
+   372.9,
+   672.2,
+   351.4
+  ],
+  "base_totals": [
+   402.3,
+   371.7,
+   362.3
+  ],
+  "head_med": 372.9,
+  "base_med": 371.7,
+  "paired": [
+   1.079,
+   0.553,
+   1.031
+  ],
+  "paired_med": 1.031,
+  "head_core": "C:\\Users/gugmn/Workspace/trimtok\\trimtok\\core.py",
+  "base_core": "C:\\Users/gugmn/AppData/Local/hermes/cache/scratch/trimtok-base-19bc6f4\\trimtok\\core.py",
+  "payload_ratio_med": 0.994,
+  "payload_ratio_note": "n=32 sub-ms payloads included; treat as directional"
+ },
+ "paired_big": {
+  "t-log-agent": {
+   "head_med": 313.6,
+   "base_med": 400.4,
+   "paired_med": 1.193,
+   "paired_ratios": [
+    2.018,
+    1.006,
+    1.063,
+    1.762,
+    1.196,
+    1.189
+   ]
+  },
+  "t-log-errors": {
+   "head_med": 131.3,
+   "base_med": 112.8,
+   "paired_med": 0.948,
+   "paired_ratios": [
+    0.908,
+    0.375,
+    0.71,
+    1.245,
+    1.106,
+    0.988
+   ]
+  }
+ },
+ "probe_notes": {
+  "t_ls_tr_cold": "rep1 ~274-277ms in BOTH arms = lazy tiktoken init (trimtok/signals.py _get_tokenizer, ~350ms import avoided at import time); steady median reps2-8 ~0.9-1.1ms both arms. eval_real.py scores the cold first payload, so ms_total in guard runs carries a one-off ~300ms constant.",
+  "steady_state": "After warmup, per-payload medians: head total-of-medians 372.9ms vs base 371.7ms (paired ratios 1.079/0.553/1.031 -> median 1.03x). Payload ratio median 0.99x. Conclusion: parity within noise on this corpus under load; no large speedup claim.",
+  "equivalence": "--guard-ms 0: after text identical 32/32 payloads, reduction 72.53% both arms, 0 gate fails both arms. Rust rewrite is behavior-preserving.",
+  "production_latency": "trimtok gain --days 7 at 0493cf5-era telemetry: 47.4ms/transform (4,144 events) vs stored pre-Rust baseline 59.5ms/transform (~-20%). Traffic mix differs between windows; directional only, not a controlled A/B."
+ },
+ "verdict": "GO (as behavior-preserving platform) / ITERATE (latency): Rust extension keeps output byte-identical to pre-Rust Python and removes deadline trips at guard=200; steady-state latency on this corpus is parity, not a headline speedup. Do not quote 5.8x/1.16x from noisy guard runs."
+}
