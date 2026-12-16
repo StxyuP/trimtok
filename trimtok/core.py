@@ -22,7 +22,7 @@ except Exception:
 
 # trimtok is git-clone only: the version lives here in core.py, no package
 # metadata to keep in sync.
-VERSION = "5.14.0"
+VERSION = "5.15.0"
 
 # Dead-Range incompressibility cache: skip heavy transforms on repeated reverts
 _DEAD_RANGES: OrderedDict[str, dict] = OrderedDict()

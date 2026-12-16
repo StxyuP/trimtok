@@ -2,6 +2,29 @@
 
 All notable changes to trimtok are documented here.
 
+## [5.15.0] - 2026-12-16
+
+### Added
+- **Rust `trimtok_fast` hot path (t11–t14), the entire compression pipeline's regex-heavy stages now run in a vendored CPython 3.14 / Windows x86_64 extension with no Python fallback.** `signals.is_exempt`/`_VALUE_LINE_RE`/`SLOT_RE` (`template_scan_batch2`), `normalize_batch`/`fault_sig_batch`/`fuzzy_batch` (t12), and the pruners/filters/policy hot guards (t13 prefilter + fault batch wired into `_render_segment`) moved to Rust; the Python originals are deleted. Equivalence is gated, not assumed: 8,983/8,983 fuzz lines identical across every batch, fuzzy 0/200 mismatches, golden 8/8 payloads byte-identical, fault preservation 307/0 — and the t16 A/B (`eval/baselines/rust-ab-2026-12-16.json`) confirms byte-identical output on 32/32 payloads (72.53% reduction, 0 gate failures in both arms) with production telemetry at 47.4ms/transform vs the 59.5ms pre-Rust baseline (~-20%, directional). Distribution is git-clone only: build once with `python scripts/build_fast.py` (needs cargo); a missing/mismatched `.pyd` raises an actionable `ImportError` (README Quick Start + `docs/INSTALL.md`, verified by hiding the `.pyd` in a subprocess).
+
+### Fixed
+- **Tier-0 rerun pointer now resolves (t4, `49ec6aa`).** `_finalize` skipped the CCR write for every `lossless_tier0` payload, so a verbatim rerun shipped a pointer (`[tt:rerun #<digest> …]`) to a body that was never stored. `_store_tier0_rerun` (`trimtok/__init__.py:437`) now stores the raw payload on the rerun only (pointer 1730→50 chars, resolves byte-exact); the first fold still writes nothing. RED/GREEN quoted in-commit (stash → fail, fix → 5 passed).
+
+### Changed
+- **t2 simplify (Slice A): inlined `_discover_summary` (`f60d1b9`).** The 2-line wrapper at `trimtok/__init__.py:1276` (single caller, the `discover` verb) now calls `report.discover_summary(_usage_path(), _AUDIT_LOCK)` directly (file 1492→1488 lines). A 146-symbol dead-code survey found 0 truly-dead symbols and confirmed the package-root re-exports plus the `_signals_is_exempt` identity alias (`dedup.py:434`) are load-bearing fences that stay.
+- **t3 token-cut measured, no knob moved (`5039614`).** Offline A/B replay on real CCR payloads (read-only; `eval/baselines/t3-token-cut-2026-12-16.json`): `min_chars` 2048→1024 saves **0 chars on 3,358 payloads** (the 1k–2k shelf just relabels `small → targeted_slice/below_skeleton_min`, saved stays 0), and `_CODE_SKELETON_MIN_CHARS` 4096→2048 saves **+15,470 chars (+0.11pp)** with only 16/1,511 payloads newly folding. Both knobs stay at production values — the gain is noise against the sub-12k comprehension fences, and the real saving already happens ≥12k (77.3% in replay).
+
+### Tests
+- **t5 agent-intelligence guard (`dbe455d`): every shipped fold is retrievable or verbatim.** `tests/test_t5_intelligence_guard.py` (4 tests) proves the `_tier0_small` repeated-lines fold resolves through `_finalize`'s CCR store, the tier0 clean branch keeps every content line, and the micro TOON/minify lanes round-trip (`toon_decode(encode(x)) == json.loads(x)`) under their `lossless_tier0` claim. The guard caught and fixed its own false negatives: CCR isolation must use `TRIMTOK_DATA_DIR` (`trimtok/ccr.py:59`, not `TRIMTOK_HOME`) and the ref regex floor `{2,}` must catch a fresh store's first alias `#c1`.
+- **Suite: 384 passed, 1 skipped** (was 379/1 at 5.14.0); `trimtok doctor` shows no ERROR (known WARNs only: CCR footprint over cap, telemetry version skew).
+
+## [Unreleased]
+
+### Removed
+- **PyPI packaging**: `pyproject.toml`, `uv.lock`, and the `release.yml` PyPI-publish workflow are gone, along with the `trimtok` console-script entry point. trimtok is now distributed by `git clone` only: install the four runtime deps from `requirements.txt` (dev deps in `requirements-dev.txt`) and run `python -m trimtok`. `VERSION` in `trimtok/core.py` is now the single version source (it used to be resolved from `pyproject.toml` / package metadata at import time).
+- **MCP server, installer, proxy, and codebase-map subsystems removed** (`trimtok/mcp_server.py`, `trimtok/mcp_install.py`, `trimtok/mcp_proxy.py`, `trimtok/codemap.py`, CLI `install`/`uninstall`/`clients`/`mcp`/`map`/`mcp-proxy` subcommands, `docs/superpowers/` plans, Antigravity `SessionStart` codemap hook). The supported surfaces are now the Hermes plugin/context engine, the Antigravity hook plugin, and the CLI (`compress`, `wrap`, `retrieve`, `exec`, `kv-lock`).
+- **`trimtok gain`/`cost` overhead now counts only the two registered Hermes tool schemas.** The phantom 2,000-char map charge (CLI `map` deleted) was dropped from `trimtok/cost.py` and `trimtok/report.py`.
+
 ## [5.14.0] - 2026-12-16
 
 ### Added
@@ -12,22 +35,6 @@ All notable changes to trimtok are documented here.
 
 ### Fixed
 - **JSON minify lane restored after split C.** `minify_json` was dropped from the lane's imports, silently disabling `file_json_min`. It is now imported lazily from `dedup`; TOON/envelope/minify precedence is unchanged.
-
-## [Unreleased]
-
-### Added
-- **Rust hot-path A/B bench (t16).** `eval/baselines/rust-ab-2026-12-16.json` records HEAD (`0493cf5`) vs pre-Rust baseline (`19bc6f4`) on the unchanged 32-payload corpus (1,135,441 chars). With `--guard-ms 0` the compressed output is byte-identical on 32/32 payloads (72.53% reduction, 0 gate failures both arms) — the Rust rewrite is behavior-preserving. Under the production `Deadline(200)` the pre-Rust arm trips the deadline on one payload under load (67.81% median) while HEAD stays at 72.53% with 0 failures. Steady-state (warmuped, 3 processes) totals are parity within noise: HEAD 372.9ms vs base 371.7ms total-of-medians (paired median 1.03x); the t-ls-tr ~300ms outlier in cold `eval_real` runs is the lazy tiktoken init in `signals.py` (`_get_tokenizer`), present in both arms, not a Rust regression. Production telemetry (`trimtok gain --days 7`): 47.4ms/transform vs the stored 59.5ms pre-Rust baseline (~-20%, directional — traffic mix differs). Full methodology and raw medians live in the baseline JSON; bench scripts were scratch-only and are not committed.
-- **Rust extension build docs (t15).** README Quick Start and `docs/INSTALL.md` now state that `trimtok_fast` is vendored for CPython 3.14 / Windows x86_64 only with no Python fallback, show the exact `ImportError` wording, and give the one-time build (`python scripts/build_fast.py`, needs cargo). The INSTALL troubleshooting table carries the same row. Verified by hiding the `.pyd` in a subprocess: import raises the documented message and works again after restore.
-
-### Changed
-- **t3 token-cut measured, no knob moved.** Offline A/B replay on real CCR payloads (read-only; `eval/baselines/t3-token-cut-2026-12-16.json`): `min_chars` 2048→1024 saves **0 chars on 3,358 payloads** (the 1k–2k shelf just relabels `small → targeted_slice/below_skeleton_min`, saved stays 0). `_CODE_SKELETON_MIN_CHARS` 4096→2048 (monkeypatched in-memory, source untouched) saves **+15,470 chars (+0.11pp)** on the 13,517,340-char 2k–12k intake with only **16/1,511** payloads newly folding in the target band — the other 1,103 relabel `below_skeleton_min → skeleton_no_gain` at saved=0, and the 4k–8k band even dips −749. Both knobs stay at production values: the gain is noise against the sub-12k comprehension/A2 fences, and
-  the real saving already happens ≥12k (77.3% in replay). Scratch bench scripts were not committed.
-- **Inline `_discover_summary` (t2 Slice A).** The 2-line wrapper at `trimtok/__init__.py:1276` (single caller, the `discover` verb) is inlined as a direct `report.discover_summary(_usage_path(), _AUDIT_LOCK)` call. `__init__.py`: 1492 -> 1488 lines. A 146-symbol dead-code survey over `ccr.py`/`context_engine.py`/`__init__.py`/`dedup.py` found 0 truly-dead symbols (every helper has an in-file caller) and confirmed the package-root re-exports (`X as X`) plus the `_signals_is_exempt` identity alias (`dedup.py:434`) are load-bearing fences that stay. pytest: 379 passed, 1 skipped (unchanged).
-
-### Removed
-- **PyPI packaging**: `pyproject.toml`, `uv.lock`, and the `release.yml` PyPI-publish workflow are gone, along with the `trimtok` console-script entry point. trimtok is now distributed by `git clone` only: install the four runtime deps from `requirements.txt` (dev deps in `requirements-dev.txt`) and run `python -m trimtok`. `VERSION` in `trimtok/core.py` is now the single version source (it used to be resolved from `pyproject.toml` / package metadata at import time).
-- **MCP server, installer, proxy, and codebase-map subsystems removed** (`trimtok/mcp_server.py`, `trimtok/mcp_install.py`, `trimtok/mcp_proxy.py`, `trimtok/codemap.py`, CLI `install`/`uninstall`/`clients`/`mcp`/`map`/`mcp-proxy` subcommands, `docs/superpowers/` plans, Antigravity `SessionStart` codemap hook). The supported surfaces are now the Hermes plugin/context engine, the Antigravity hook plugin, and the CLI (`compress`, `wrap`, `retrieve`, `exec`, `kv-lock`).
-- **`trimtok gain`/`cost` overhead now counts only the two registered Hermes tool schemas.** The phantom 2,000-char map charge (CLI `map` deleted) was dropped from `trimtok/cost.py` and `trimtok/report.py`.
 
 
 ## [5.13.0] - 2026-12-12
