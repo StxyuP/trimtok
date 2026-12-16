@@ -1,0 +1,15 @@
+{
+ "after_chars": 35376,
+ "before_chars": 102869,
+ "digest": "7579f7bf1eca",
+ "dropped_lines": 608,
+ "est_tokens_after": 8844,
+ "est_tokens_before": 25717,
+ "gate": "ok",
+ "hidden_lines": 519,
+ "kind": "log",
+ "omitted_errors": 199,
+ "partial": true,
+ "recovered_errors": 20,
+ "saved_chars": 67493
+}

@@ -1,0 +1,5 @@
+{
+ "digest": "c9688c38d676",
+ "gate": "passthrough_reference",
+ "reason": "targeted_slice"
+}

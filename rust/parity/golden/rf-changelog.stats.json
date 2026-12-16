@@ -1,0 +1,11 @@
+{
+ "after_chars": 11217,
+ "before_chars": 21948,
+ "digest": "e494caff704f",
+ "est_tokens_after": 2804,
+ "est_tokens_before": 5487,
+ "gate": "ok",
+ "kind": "file_structure",
+ "saved_chars": 10731,
+ "skeleton_saved": 10731
+}

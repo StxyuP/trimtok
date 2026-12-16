@@ -1,0 +1,75 @@
+# trimtok → Rust: port plan
+
+## Why — and why not speed
+
+The motive is quality: one authoritative implementation, type-checked structures, and
+regex semantics pinned in one place. Today Python `re` and Rust `regex` disagree on
+Unicode case folding. Proof from 2026-12-16: `(?i)apikey` matches `apİkey` (U+0130),
+while `"apİkey".casefold()` is `api̇key`, which contains no keyword literal — a
+casefold-based prefilter would call that payload clean and leak the credential.
+
+Speed is not the argument. A profiled pass over the 32-payload corpus costs 565 ms:
+`re.search` 171 ms + `re.match` 73 ms = 43%, and the Rust batches that already exist
+account for 73 ms. Porting buys correctness and one source of truth, not a multiple.
+
+## Gate (Phase 0 — done)
+
+```
+python rust/parity/oracle.py   # freeze; only on an intended behavior change
+python rust/parity/check.py    # gate; must print "32/32 identical", exit 0
+```
+
+- Goldens: 32 corpus payloads, sha256 of compressed output + stats (`ms` dropped),
+  `deadline=None` so output never depends on machine speed. Frozen at `10dcdc2`, 231 KB.
+- `check.py` verifies both directions: implementation ↔ manifest, and stored
+  `.out.gz`/`.stats.json` ↔ manifest.
+- Proven to fail: 1-char corruption of a golden file → exit 1; 1-char behavior drift
+  → `31/32 identical`, exit 1.
+- Per ported unit, additionally: differential fuzz ≥ 20,000 cases, 0 mismatches.
+
+## Inventory (measured over `trimtok/**.py`)
+
+23 modules · 13,514 lines · 125 compiled regexes.
+
+Blockers — Rust's `regex` crate has no lookaround or backref:
+
+| module | line | features |
+|---|---|---|
+| `signals.py` | 210 | backref + lookahead + lookbehind + `\b` |
+| `signals.py` | 127, 248, 249, 250, 297 | lookahead / lookbehind |
+| `context_engine.py` | 65 | lookbehind + `\b` |
+| `dedup.py` | 125 | lookahead |
+
+Every other module is blocker-free. `(?i)` appears in 7 patterns (`ccr`, `core`,
+`pruners`, `dedup_file_lane`, `policy`, `tiered_shave`, `lossless_min`) — portable, but
+case-folding semantics must be pinned by fuzz, with the U+0130 case as a required test.
+
+## Phases
+
+1. **`pruners.py`** — 1,017 lines, 22 regexes, no blockers. Largest regex surface and on
+   the hot path.
+2. **`policy.py` + `guard.py` + `filters.py`** — security boundary and guards. The
+   literal-prefilter idea is sound only for the six case-sensitive secret rules; the
+   `(?i)` keyword rule keeps the full regex.
+3. **Engine decision** for the 8 blocker patterns, then `signals.py`,
+   `context_engine.py`, `dedup.py`.
+4. **`ccr.py`** — vault correctness.
+5. **Cold modules** (`report.py`, `cost.py`, `__main__.py`) — review whether to port at
+   all; Rust buys nothing there.
+
+Each phase: port → per-unit differential fuzz (≥ 20,000 cases, 0 mismatches) →
+`check.py` green → delete the Python path in the same commit. No fallback by design,
+matching `_load_fast`.
+
+## Open decision
+
+Engine for lookaround/backref:
+
+- **(a) hand-written matching in Rust** — exact control, fastest, more code to prove.
+- **(b) `fancy-regex` crate** — supports lookaround and backref, slower, extra dependency.
+
+## Build
+
+`python scripts/build_fast.py` (cargo build --release, then copy the `.pyd`).
+CPython 3.14 / win_amd64; a missing or mismatched extension raises an actionable
+`ImportError`. Distribution is git-clone only.

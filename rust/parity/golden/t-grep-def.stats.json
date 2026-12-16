@@ -1,0 +1,12 @@
+{
+ "after_chars": 3591,
+ "before_chars": 14993,
+ "digest": "e833a67593b4",
+ "dropped_lines": 0,
+ "est_tokens_after": 897,
+ "est_tokens_before": 3748,
+ "gate": "ok",
+ "hidden_lines": 154,
+ "kind": "search",
+ "saved_chars": 11402
+}

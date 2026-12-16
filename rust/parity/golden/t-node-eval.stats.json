@@ -1,0 +1,4 @@
+{
+ "gate": "passthrough_small",
+ "reason": "below_min_chars"
+}

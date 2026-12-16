@@ -1,0 +1,14 @@
+{
+ "after_chars": 2509,
+ "before_chars": 3048,
+ "digest": "ch",
+ "est_tokens_after": 627,
+ "est_tokens_before": 762,
+ "gate": "ok",
+ "kind": "file_json_min",
+ "minify_saved": 539,
+ "saved_chars": 539,
+ "toon_kind": "file_json_min",
+ "toon_saved": 0,
+ "toon_used": false
+}

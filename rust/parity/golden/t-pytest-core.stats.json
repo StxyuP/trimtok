@@ -1,0 +1,12 @@
+{
+ "after_chars": 1899,
+ "before_chars": 1900,
+ "dropped_lines": 0,
+ "est_tokens_after": 499,
+ "est_tokens_before": 500,
+ "gate": "ok",
+ "hidden_lines": 0,
+ "kind": "text",
+ "lossless_tier0": true,
+ "saved_chars": 1
+}

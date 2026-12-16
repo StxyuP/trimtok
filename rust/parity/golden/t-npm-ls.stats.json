@@ -1,0 +1,12 @@
+{
+ "after_chars": 4000,
+ "before_chars": 4613,
+ "digest": "b3d6b53c4647",
+ "dropped_lines": 26,
+ "est_tokens_after": 1000,
+ "est_tokens_before": 1153,
+ "gate": "ok",
+ "hidden_lines": 0,
+ "kind": "text",
+ "saved_chars": 613
+}
