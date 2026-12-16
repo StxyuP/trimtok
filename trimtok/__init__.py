@@ -1273,10 +1273,6 @@ def _iter_usage_rows():
     return report.iter_usage_rows(_usage_path(), _AUDIT_LOCK)
 
 
-def _discover_summary() -> str:
-    return report.discover_summary(_usage_path(), _AUDIT_LOCK)
-
-
 def _gain_summary(days: int = 0) -> str:
     return report.gain_summary(_usage_path(), days, _AUDIT_LOCK)
 
@@ -1358,7 +1354,7 @@ def _handle_ts_command(raw_args: str) -> str:
                 pass
         return _gain_summary(days=days)
     if verb == "discover":
-        return _discover_summary()
+        return report.discover_summary(_usage_path(), _AUDIT_LOCK)
     if verb in ("recall", "retrieve"):
         rest = parts[1:]
         if len(rest) >= 2 and rest[1].lower() in ("errors", "diff", "summary", "tail"):
