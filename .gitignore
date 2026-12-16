@@ -26,6 +26,11 @@ trimtok-test-*/
 trimtok-v534-*/
 trimtok-v535-*/
 trimtok-exec-*/
+trimtok-eval-*/
+trimtok-probe-*/
+trimtok-tmp-check-*/
+t5guard-*/
+t5tier0-*/
 tt-realcorpus-*/
 tt-hotspot-*/
 tt-*/
