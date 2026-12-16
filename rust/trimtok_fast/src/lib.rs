@@ -660,6 +660,325 @@ fn prune_unified_diff(text: String, budget: i64) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Phase 1d: pruners.traceback
+// ---------------------------------------------------------------------------
+
+const MIN_FRAMEWORK_RUN: usize = 2;
+
+/// Python `re`'s `\s`, spelled out. The `regex` crate's `\s` is
+/// `\p{White_Space}`, which does NOT contain U+001C..U+001F (Python treats them
+/// as whitespace); every other codepoint coincides. Spelled out so both the
+/// positive and the negated (`[^\s(]`) uses stay byte-identical to CPython.
+const PY_SPACE: &str = r"\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}";
+
+/// `pruners.traceback._FRAMEWORK_PATH_RE` with `(?i)` expanded by hand.
+///
+/// The `regex` crate folds case with Unicode simple case folding; CPython's
+/// `re` compares `getlower()` on both sides, which only lowercases uppercase
+/// codepoints. The two disagree on exactly three letters here: `s` also
+/// matches U+017F, `i` also matches U+0130/U+0131, `k` also matches U+212A
+/// (verified exhaustively over all 0x110000 codepoints). Expanding the classes
+/// keeps the port byte-identical without relying on `(?i)`.
+const FRAMEWORK_PATH_PATTERN: &str = r"(?:[Ss\u{17f}][Ii\u{130}\u{131}][Tt][Ee]-[Pp][Aa][Cc][Kk\u{212a}][Aa][Gg][Ee][Ss\u{17f}]|[Dd][Ii\u{130}\u{131}][Ss\u{17f}][Tt]-[Pp][Aa][Cc][Kk\u{212a}][Aa][Gg][Ee][Ss\u{17f}]|[Nn][Oo][Dd][Ee]_[Mm][Oo][Dd][Uu][Ll][Ee][Ss\u{17f}]|<[Ff][Rr][Oo][Zz][Ee][Nn]|[Ll][Ii\u{130}\u{131}][Bb][/\\][Pp][Yy][Tt][Hh][Oo][Nn]\d|[Uu][Nn][Ii\u{130}\u{131}][Tt][Tt][Ee][Ss\u{17f}][Tt][/\\][Cc][Aa][Ss\u{17f}][Ee]\.[Pp][Yy]|_[Pp][Yy][Tt][Ee][Ss\u{17f}][Tt][/\\]|[Pp][Ll][Uu][Gg][Gg][Yy][/\\]|[Ss\u{17f}][Tt][Aa][Rr][Ll][Ee][Tt][Tt][Ee][/\\]|[Ff][Aa][Ss\u{17f}][Tt][Aa][Pp][Ii\u{130}\u{131}][/\\]|[Cc][Ll][Ii\u{130}\u{131}][Cc][Kk\u{212a}][/\\]|[Tt][Oo][Rr][Nn][Aa][Dd][Oo][/\\]|[Ff][Ll][Aa][Ss\u{17f}][Kk\u{212a}][/\\]|[Uu][Rr][Ll][Ll][Ii\u{130}\u{131}][Bb]3[/\\]|[Rr][Ee][Qq][Uu][Ee][Ss\u{17f}][Tt][Ss\u{17f}][/\\])";
+
+static PY_TB_START_RE: OnceLock<Regex> = OnceLock::new();
+static PY_FRAME_RE: OnceLock<Regex> = OnceLock::new();
+static JS_FRAME_RE: OnceLock<Regex> = OnceLock::new();
+static FRAMEWORK_PATH_RE: OnceLock<Regex> = OnceLock::new();
+
+fn py_tb_start_re() -> &'static Regex {
+    // `_PY_TB_START` is used with re.match: the leading `^` (no `(?m)`) is the
+    // same position-0 anchor in the regex crate.
+    PY_TB_START_RE.get_or_init(|| {
+        Regex::new(&format!(
+            r"^[{}]*Traceback \(most recent call last\):",
+            PY_SPACE
+        ))
+        .expect("PY_TB_START_RE must compile")
+    })
+}
+
+fn py_frame_re() -> &'static Regex {
+    // Python `$` also matches immediately before a single trailing newline; the
+    // regex crate's `$` matches only at end-of-haystack, so `(?:\n)?$` restores
+    // it. A line list may legitimately hold embedded newlines.
+    PY_FRAME_RE.get_or_init(|| {
+        Regex::new(r#"^  File "([^"]+)", line (\d+), in (.*)(?:\n)?$"#)
+            .expect("PY_FRAME_RE must compile")
+    })
+}
+
+fn js_frame_re() -> &'static Regex {
+    JS_FRAME_RE.get_or_init(|| {
+        Regex::new(&format!(
+            r"^[{}]+at[{}]+(?:(?:new[{}]+)?([^{}(]+)[{}]+\()?(.*?)(?::(\d+):(\d+))?\)?(?:\n)?$",
+            PY_SPACE, PY_SPACE, PY_SPACE, PY_SPACE, PY_SPACE
+        ))
+        .expect("JS_FRAME_RE must compile")
+    })
+}
+
+fn framework_path_re() -> &'static Regex {
+    FRAMEWORK_PATH_RE
+        .get_or_init(|| Regex::new(FRAMEWORK_PATH_PATTERN).expect("FRAMEWORK_PATH_RE must compile"))
+}
+
+/// Port of `pruners.traceback._is_framework_path` (unanchored `re.search`).
+fn is_framework_path(path: &str) -> bool {
+    framework_path_re().is_match(path)
+}
+
+struct PyFrame {
+    hdr: String,
+    extra: Vec<String>,
+    is_fw: bool,
+}
+
+enum KeptBlock {
+    Frame(usize),
+    Marker(String),
+}
+
+fn prune_python_lines(lines: &[String]) -> Vec<String> {
+    let tb_re = py_tb_start_re();
+    let frame_re = py_frame_re();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let n = lines.len();
+    let mut i = 0usize;
+
+    while i < n {
+        let line = &lines[i];
+        if !tb_re.is_match(line) {
+            out.push(line.clone());
+            i += 1;
+            continue;
+        }
+
+        let tb_head = line.clone();
+        i += 1;
+
+        let mut frames: Vec<PyFrame> = Vec::new();
+        while i < n {
+            let path = match frame_re.captures(&lines[i]) {
+                Some(c) => c
+                    .get(1)
+                    .map(|g| g.as_str().to_string())
+                    .unwrap_or_default(),
+                None => break,
+            };
+            let hdr = lines[i].clone();
+            let mut extra: Vec<String> = Vec::new();
+            i += 1;
+            // Consume the code line plus optional Python 3.11+ caret lines.
+            while i < n
+                && extra.len() < 3
+                && (lines[i].starts_with("    ") || lines[i].starts_with('\t'))
+            {
+                if frame_re.is_match(&lines[i]) {
+                    break;
+                }
+                extra.push(lines[i].clone());
+                i += 1;
+            }
+            let is_fw = is_framework_path(&path);
+            frames.push(PyFrame { hdr, extra, is_fw });
+        }
+
+        if frames.len() <= 3 {
+            out.push(tb_head);
+            for f in &frames {
+                out.push(f.hdr.clone());
+                out.extend(f.extra.iter().cloned());
+            }
+            continue;
+        }
+
+        let mut kept: Vec<KeptBlock> = Vec::new();
+        kept.push(KeptBlock::Frame(0));
+
+        let mut fw_run = 0usize;
+        let mut j = 1usize;
+        let m_frames = frames.len() - 1;
+        while j < m_frames {
+            if frames[j].is_fw {
+                fw_run += 1;
+                j += 1;
+                continue;
+            }
+            if fw_run > 0 {
+                if fw_run >= MIN_FRAMEWORK_RUN {
+                    kept.push(KeptBlock::Marker(format!(
+                        "  [... {} framework frames omitted ...]",
+                        fw_run
+                    )));
+                } else {
+                    for k in j.saturating_sub(fw_run)..j {
+                        kept.push(KeptBlock::Frame(k));
+                    }
+                }
+                fw_run = 0;
+            }
+            kept.push(KeptBlock::Frame(j));
+            j += 1;
+        }
+
+        if fw_run > 0 {
+            if fw_run >= MIN_FRAMEWORK_RUN {
+                kept.push(KeptBlock::Marker(format!(
+                    "  [... {} framework frames omitted ...]",
+                    fw_run
+                )));
+            } else {
+                for k in m_frames.saturating_sub(fw_run)..m_frames {
+                    kept.push(KeptBlock::Frame(k));
+                }
+            }
+        }
+
+        kept.push(KeptBlock::Frame(frames.len() - 1));
+
+        out.push(tb_head);
+        for item in kept {
+            match item {
+                KeptBlock::Marker(s) => out.push(s),
+                KeptBlock::Frame(idx) => {
+                    if let Some(f) = frames.get(idx) {
+                        out.push(f.hdr.clone());
+                        out.extend(f.extra.iter().cloned());
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn prune_js_lines(lines: &[String]) -> Vec<String> {
+    let frame_re = js_frame_re();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let n = lines.len();
+    let mut i = 0usize;
+
+    while i < n {
+        if !frame_re.is_match(&lines[i]) {
+            out.push(lines[i].clone());
+            i += 1;
+            continue;
+        }
+
+        let mut frames: Vec<(String, bool)> = Vec::new();
+        while i < n && frame_re.is_match(&lines[i]) {
+            let hdr = lines[i].clone();
+            let is_fw = is_framework_path(&hdr);
+            frames.push((hdr, is_fw));
+            i += 1;
+        }
+
+        if frames.len() <= 3 {
+            for (hdr, _) in &frames {
+                out.push(hdr.clone());
+            }
+            continue;
+        }
+
+        out.push(frames[0].0.clone());
+        let mut fw_run = 0usize;
+        let mut j = 1usize;
+        let m_frames = frames.len() - 1;
+        while j < m_frames {
+            if frames[j].1 {
+                fw_run += 1;
+                j += 1;
+                continue;
+            }
+            if fw_run > 0 {
+                if fw_run >= MIN_FRAMEWORK_RUN {
+                    out.push(format!("    [... {} framework frames omitted ...]", fw_run));
+                } else {
+                    for k in j.saturating_sub(fw_run)..j {
+                        out.push(frames[k].0.clone());
+                    }
+                }
+                fw_run = 0;
+            }
+            out.push(frames[j].0.clone());
+            j += 1;
+        }
+        if fw_run > 0 {
+            if fw_run >= MIN_FRAMEWORK_RUN {
+                out.push(format!("    [... {} framework frames omitted ...]", fw_run));
+            } else {
+                for k in m_frames.saturating_sub(fw_run)..m_frames {
+                    out.push(frames[k].0.clone());
+                }
+            }
+        }
+        if let Some(last) = frames.last() {
+            out.push(last.0.clone());
+        }
+    }
+
+    out
+}
+
+/// Port of `pruners.traceback.prune_python_traceback` (Phase 1d).
+///
+/// Python wraps nothing in try/except here, so this port is a straight
+/// transliteration; every index is guarded by the same bounds the Python loop
+/// conditions imply, so it cannot panic on user data.
+#[pyfunction]
+#[pyo3(signature = (lines))]
+fn prune_python_traceback(lines: Vec<String>) -> Vec<String> {
+    prune_python_lines(&lines)
+}
+
+/// Port of `pruners.traceback.prune_js_traceback` (Phase 1d).
+#[pyfunction]
+#[pyo3(signature = (lines))]
+fn prune_js_traceback(lines: Vec<String>) -> Vec<String> {
+    prune_js_lines(&lines)
+}
+
+/// Port of `pruners.traceback.prune_traceback` (Phase 1d).
+///
+/// The Python original swallows every exception and returns `text`; this port
+/// has no fallible step (no `unwrap`/`expect` on user data, no unchecked
+/// indexing) and reproduces the same early returns instead.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn prune_traceback(text: String) -> String {
+    if text.is_empty() {
+        return text;
+    }
+    let has_py = text.contains("Traceback (most recent call last):");
+    let has_js = text.contains("\n    at ")
+        || text.contains("\n  at ")
+        || text.starts_with("    at ")
+        || text.starts_with("  at ");
+    if !has_py && !has_js {
+        return text;
+    }
+
+    let mut lines: Vec<String> = text.split('\n').map(|s| s.to_string()).collect();
+    if has_py {
+        lines = prune_python_lines(&lines);
+    }
+    if has_js {
+        lines = prune_js_lines(&lines);
+    }
+
+    let res = lines.join("\n");
+    // Python `len()` counts characters, not bytes.
+    if char_len(&res) < char_len(&text) {
+        res
+    } else {
+        text
+    }
+}
+
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -675,5 +994,8 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fuzzy_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(prune_python_traceback, m)?)?;
+    m.add_function(wrap_pyfunction!(prune_js_traceback, m)?)?;
+    m.add_function(wrap_pyfunction!(prune_traceback, m)?)?;
     Ok(())
 }

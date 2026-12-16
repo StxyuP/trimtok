@@ -65,7 +65,7 @@ case-folding semantics must be pinned by fuzz, with the U+0130 case as a require
    | 1a | `listing.py` | 23 | 0 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, gate 32/32 |
    | 1b | `diff.py` | 73 | 2 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, byte-length mutant caught, gate 32/32 |
    | 1c | `test_runner.py` | 104 | 8 | queued |
-   | 1d | `traceback.py` | 181 | 4 | queued |
+   | 1d | `traceback.py` | 181 | 4 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, byte-length mutant caught (30/4,000), gate 32/32 |
    | 1e | `search.py` | 187 | 4 | queued (already calls Rust `fault_batch`) |
    | 1f | `fold.py` | 225 | 2 | queued |
    | 1g | `skeleton.py` | 261 | 2 | blocked on the `ast`/parser decision |
