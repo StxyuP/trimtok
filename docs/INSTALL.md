@@ -15,10 +15,39 @@ python -m venv .venv                    # optional but recommended on multi-Pyth
 python -m pip install -r requirements.txt
 ```
 
-That is all. `requirements.txt` carries the four runtime deps (`msgspec`,
+That is all — on Windows + CPython 3.14 x86_64. `requirements.txt` carries the four runtime deps (`msgspec`,
 `rapidfuzz`, `tiktoken`, `zstandard`) with the same floors the PyPI-era
-`pyproject.toml` had. For the test suite add `requirements-dev.txt` (it
-includes `requirements.txt` plus `pytest`).
+`pyproject.toml` had.
+
+### The Rust extension (`trimtok_fast`) — no Python fallback
+
+Three hot-path patterns (`is_exempt`, value-line, slot-sub) live in the
+Rust extension `trimtok/trimtok_fast`. It is **Rust-only by design: there is
+no Python fallback**. The repo vendors exactly one prebuilt binary,
+`trimtok_fast.cp314-win_amd64.pyd` (CPython 3.14, Windows x86_64). On any
+other CPython version or platform the first import fails with:
+
+```text
+ImportError: trimtok_fast extension missing for this CPython/platform.
+Build it: python scripts/build_fast.py  (needs cargo: https://rustup.rs)
+— is_exempt/value-line/slot-sub have no Python fallback.
+```
+
+Build it for your interpreter (needs a Rust toolchain from
+<https://rustup.rs>, then a C linker — MSVC on Windows, cc on POSIX):
+
+```bash
+python scripts/build_fast.py
+python -c "from trimtok import trimtok_fast; print(trimtok_fast.is_exempt('port 8080'))"
+```
+
+The script runs `cargo build --release` in `rust/trimtok_fast/` and copies
+the artifact into `trimtok/` under your interpreter's `EXT_SUFFIX` name
+(e.g. `trimtok_fast.cpython-313-x86_64-linux-gnu.so`). Until it exists,
+`import trimtok` raises — that is deliberate, not a bug to work around by
+deleting the import.
+
+For the test suite add `requirements-dev.txt` (it includes `requirements.txt` plus `pytest`).
 
 Optional extra: `python -m pip install tree-sitter tree-sitter-language-pack`
 enables AST skeletonization for JS/TS, Go, Rust, Java, C/C++, C#, Bash,
@@ -126,3 +155,4 @@ plugin directory).
 | `#ref` resolves to `(expired)` | Entry cap evicted it before TTL | Raise `ccr_max_entries` (default 5000); `python -m trimtok doctor` warns with the measured retention window |
 | Store grows without bound | Nothing purges it automatically | `python -m trimtok purge --older-than <hours>` or `--max-mb` |
 | Doctor reports corrupt payloads | Legacy blob-as-text rows | `python -m trimtok purge --corrupt` |
+| `ImportError: trimtok_fast extension missing...` on import | The vendored `.pyd` is CPython 3.14 / Windows x86_64 only, and the hot patterns (`is_exempt`, value-line, slot-sub) have no Python fallback by design | Install Rust (<https://rustup.rs>) then run `python scripts/build_fast.py` — see "The Rust extension" in section 1 |

@@ -66,6 +66,10 @@ python -m pip install -r requirements.txt
 # Optional: enable Tree-sitter AST skeletonization for JS/TS, Go, Rust, Java, C/C++, C#, Bash, YAML, TOML, JSON
 python -m pip install tree-sitter tree-sitter-language-pack
 
+# The Rust extension is vendored for CPython 3.14 / Windows x86_64 only and
+# has NO Python fallback. On any other interpreter/platform, build it once:
+#   python scripts/build_fast.py   (needs cargo: https://rustup.rs)
+
 # Initialize the local CCR vault
 python -m trimtok doctor --json
 ```

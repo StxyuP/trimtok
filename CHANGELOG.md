@@ -15,6 +15,9 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Rust extension build docs (t15).** README Quick Start and `docs/INSTALL.md` now state that `trimtok_fast` is vendored for CPython 3.14 / Windows x86_64 only with no Python fallback, show the exact `ImportError` wording, and give the one-time build (`python scripts/build_fast.py`, needs cargo). The INSTALL troubleshooting table carries the same row. Verified by hiding the `.pyd` in a subprocess: import raises the documented message and works again after restore.
+
 ### Removed
 - **PyPI packaging**: `pyproject.toml`, `uv.lock`, and the `release.yml` PyPI-publish workflow are gone, along with the `trimtok` console-script entry point. trimtok is now distributed by `git clone` only: install the four runtime deps from `requirements.txt` (dev deps in `requirements-dev.txt`) and run `python -m trimtok`. `VERSION` in `trimtok/core.py` is now the single version source (it used to be resolved from `pyproject.toml` / package metadata at import time).
 - **MCP server, installer, proxy, and codebase-map subsystems removed** (`trimtok/mcp_server.py`, `trimtok/mcp_install.py`, `trimtok/mcp_proxy.py`, `trimtok/codemap.py`, CLI `install`/`uninstall`/`clients`/`mcp`/`map`/`mcp-proxy` subcommands, `docs/superpowers/` plans, Antigravity `SessionStart` codemap hook). The supported surfaces are now the Hermes plugin/context engine, the Antigravity hook plugin, and the CLI (`compress`, `wrap`, `retrieve`, `exec`, `kv-lock`).
