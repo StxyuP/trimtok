@@ -108,7 +108,7 @@ Numbers from different populations are never mixed. **Every row below was produc
 | **Fix-locate benchmark** | `python eval/fix_accuracy.py` | Bug still locatable **8 / 8 (100%)** at **52.2% token reduction** (`58,323 → 27,851 tok`) |
 | **Decision equivalence** | `python eval/decision_eval.py` | **PASS** — critical action tokens retained 9 / 9 across 3 failure scenarios |
 | **Adversarial torture suite** | `python eval/eval_sadist_suite.py` | **12 / 12** (NUL/surrogates, fake sentinels, 500 KB single-line, 100-col TOON, deep AST, 15-thread WAL concurrency, 40 ms deadline, byte-exact roundtrips) |
-| **Regression suite** | `python -m pytest tests/ -q` | **371 passed** |
+| **Regression suite** | `python -m pytest tests/ -q` | **384 passed, 1 skipped** |
 
 > Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through verbatim at 0% (`gate=passthrough_policy`) so agents never mistake compressed stubs for authoritative instructions. Inspect your own live savings anytime with `trimtok gain`.
 
@@ -299,7 +299,7 @@ Every claim in this repository is locally reproducible:
 
 ```bash
 python -m unittest discover -s tests   # Unittest regression suite
-python -m pytest tests/ -q             # Full pytest suite (371 passing)
+python -m pytest tests/ -q             # Full pytest suite (384 passed, 1 skipped)
 python eval/eval_real.py               # 32-payload fixed corpus (live 200 ms deadline)
 python eval/audit_honesty.py           # Recomputes claimed vs. proven chars from CCR
 python eval/fix_accuracy.py            # LOCATE accuracy over real modules (no LLM needed)

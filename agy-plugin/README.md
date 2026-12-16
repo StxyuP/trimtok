@@ -24,8 +24,9 @@ agy plugin install ./agy-plugin
 agy plugin list
 ```
 
-The compressor core is the `trimtok` package/CLI (`pip install trimtok`); this
-plugin only adds the Antigravity lifecycle hooks below.
+The compressor core is the `trimtok` package/CLI (`python -m trimtok` from a
+git clone; see `docs/INSTALL.md`); this plugin only adds the Antigravity
+lifecycle hooks below.
 
 ## Verify it is working
 

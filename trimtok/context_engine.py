@@ -409,7 +409,7 @@ class TrimtokContextEngine(ContextEngine):
 
     @property
     def live_pressure(self) -> float:
-        """Current context-window pressure (0.0..1.0) for seamless hook adaptation."""
+        """Current context-window pressure (0.0..1.0) for the hook adaptation."""
         if self.context_length <= 0 or self.last_prompt_tokens <= 0:
             return 0.0
         return max(0.0, min(1.0, self.last_prompt_tokens / self.context_length))

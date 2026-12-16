@@ -49,14 +49,14 @@ failed transform passes the original through untouched.
   Host-by-host detail: docs/INSTALL.md.
 - Measured on the fixed 32-payload corpus: **72.53% proven character reduction
   with 0 unproven characters** and 0 gate failures; 8/8 bug-locate accuracy at
-  52.2% token reduction; 12/12 adversarial vectors; 371 pytest tests.
+  52.2% token reduction; 12/12 adversarial vectors; 384 pytest tests (1 skipped).
 - **Reports its own cost.** `trimtok gain` shows savings, fixed overhead,
   payback break-even, binary invariants (spill risk, surrogate cleans) and a
   chars-per-token sensitivity band. `trimtok cost` reports net tokens after
   subtracting schema overhead per session and the characters the model
   retrieves back — CPU and storage are reported separately because they are not
   tokens.
-- Python 3.10+, MIT licence, v5.13.0 (git-clone distribution; no PyPI package).
+- Python 3.10+, MIT licence, v5.15.0 (git-clone distribution; no PyPI package).
 
 ## Not what it is
 
