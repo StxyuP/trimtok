@@ -1,0 +1,6 @@
+# trimtok runtime deps — install next to your clone (venv or system Python):
+#   python -m pip install -r requirements.txt
+msgspec>=0.18.0
+rapidfuzz>=3.0.0
+tiktoken>=0.7.0
+zstandard>=0.22.0

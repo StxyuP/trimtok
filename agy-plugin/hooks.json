@@ -1,0 +1,33 @@
+{
+  "trimtok-command-compression": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python scripts/agy_pre_invocation.py",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command|grep_search|find_by_name|read_board|invoke_subagent|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python scripts/agy_pre_tool_use.py",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "read_file|view_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python scripts/agy_pre_read_gate.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

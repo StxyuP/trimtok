@@ -1,0 +1,46 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.venv/
+.coverage
+htmlcov/
+*.log
+dist/
+build/
+*.egg-info/
+.DS_Store
+Thumbs.db
+.aider*
+# Test-run scratch must NOT land in the repo root: point TMPDIR/TMP/TEMP at
+# the Hermes scratch dir (C:\Users\gugmn\AppData\Local\hermes\cache\scratch\trimtok-tests) before running pytest/eval, e.g.:
+#   TMPDIR="C:\Users\gugmn\AppData\Local\hermes\cache\scratch\trimtok-tests" python -m pytest -q
+# Test-run scratch stores (tempfile.mkdtemp lands in the repo root when the
+# test harness runs with TMPDIR unset; these are per-run SQLite stores)
+trimtok-ccr-*/
+trimtok-envelope-*/
+trimtok-test-suite-*/
+trimtok-test-*/
+trimtok-v534-*/
+trimtok-v535-*/
+trimtok-exec-*/
+tt-realcorpus-*/
+tt-hotspot-*/
+tt-*/
+tmp*/
+pytest-of-*/
+data-gym-cache/
+eval/before.json
+eval/result-*.json
+eval/out/
+# Ephemeral probe stores written by eval/ scripts into the repo root
+probe-*/
+probe2-*/
+retention-*/
+nr-home-*/
+nr-db-*/
+nr-db2-*/
+trimtok-agy-hooks/
+tt-agy-hooks-*/

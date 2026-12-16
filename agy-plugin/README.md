@@ -1,0 +1,68 @@
+# trimtok — Antigravity plugin
+
+Makes Antigravity CLI actually use [trimtok](../../README.md) via deterministic
+hooks instead of going through the CLI by hand.
+
+## What it does
+
+| Lever | Deterministic? | What happens |
+| --- | --- | --- |
+| `PreInvocation` context & cache guard (`agy_pre_invocation.py`) | **yes** | Emits 0-model-token UI tips (`user_markdown`) at 100k/160k context, 4m–5m cache-TTL pre-warning, and >=5m cold-cache alerts; auto-rearms after `/compact` |
+| `PreToolUse` read gate (`agy_pre_read_gate.py`) | **yes** | Full-res Vision/media bypass; lockfile & giant single-line (>20 KB) CCR gates; contiguous-union & sub-slice read dedupe; whole-file Auto-Skeleton (code + Markdown/JSON/YAML/TOML) with CCR ref |
+| `PreToolUse` router (`agy_pre_tool_use.py`) | **yes** | Cross-platform `run_command` compression wrapper; write-invalidation, `[tt:...]` stub write-back guard, and prefix-edit cache guard (>=80k); search dedupe; `read_board` default cap (`limit=25`); idempotent subagent budget rule |
+| `skills/trimtok-compress` | model-driven | Teaches the agent to compress big files / tool results first and pull the raw text back from CCR only when needed |
+
+Antigravity hooks cannot rewrite a tool result *after* it ran (`PostToolUse`
+returns `{}`), so `PreToolUse.overwrite` is the only deterministic lever — that
+is what the hook uses.
+
+## Install
+
+```bash
+agy plugin validate --strict ./agy-plugin
+agy plugin install ./agy-plugin
+agy plugin list
+```
+
+The compressor core is the `trimtok` package/CLI (`pip install trimtok`); this
+plugin only adds the Antigravity lifecycle hooks below.
+
+## Verify it is working
+
+```bash
+# 1. hook is loaded
+agy -p "run: git status"        # then inside the TUI: /hooks
+
+# 2. telemetry proves the hook fired (surface must be "agy-hook")
+tail -3 ~/.trimtok/usage.jsonl
+
+# 3. savings
+trimtok gain --days 1
+```
+
+A wrapped command writes a row like:
+
+```json
+{"hook":"terminal","surface":"agy-hook","cmd":"git","gate":"ok",
+ "before":48120,"after":3120,"saved":45000,"shape":"repeat","version":"5.10.0"}
+```
+
+## Safety
+
+- Fails open: any hook error, bad stdin or unknown tool emits
+  `{"decision":"allow"}` and exits 0. (Antigravity blocks a tool call when a
+  hook fails, so this matters.)
+- Skips interactive / long-running / streaming commands: `npm run dev`,
+  `* --watch`, `Start-Process`, `Read-Host`, `tail -f`, `git commit` without
+  `-m`, `git rebase -i`, `python -i`, …
+- Skips anything already mentioning `trimtok` (no double wrapping).
+- Kill switches: `TRIMTOK_AGY_DISABLE=1` (all), `TRIMTOK_AGY_WRAP=0` (command wrap), `TRIMTOK_AGY_READ_GATE=0` (read gate), `TRIMTOK_AGY_DEDUPE=0` (read/search dedupe), `TRIMTOK_AGY_CACHE_GUARD=0` (PreInvocation + prefix guard), `TRIMTOK_AGY_SUBAGENT_HINT=0` (subagent prompt rule).
+- Tune thresholds: `TRIMTOK_AGY_MIN_CHARS` (default `2048`), `TRIMTOK_AGY_DUP_WINDOW` (default `15`), `TRIMTOK_AGY_PREFIX_GUARD_CTX` (default `80000`).
+
+## Known limits
+
+- Output is buffered until the command finishes (needed to compress it), so
+  long builds lose live streaming — that is why they are skipped by default.
+- The nested PowerShell adds ~0.5–1s of startup per wrapped command.
+- PowerShell-native exit codes survive; PowerShell *cmdlet* failures inside a
+  successful script are reported as `exit 0` (same as Antigravity itself).

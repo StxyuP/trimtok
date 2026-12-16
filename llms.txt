@@ -1,0 +1,95 @@
+# trimtok
+
+> Deterministic, lossless-retrievable context compression for AI coding agents.
+> It shrinks tool results, terminal output, file reads and web pages
+> before they enter the context window, and keeps every original byte retrievable
+> from a local SQLite store by `#ref`.
+
+trimtok runs in-process through agent hooks (Hermes plugin, Antigravity hook plugin) and the CLI. There is no
+model in the hot path: the same payload always compresses to the same bytes, and a
+failed transform passes the original through untouched.
+
+## Key facts
+
+- Compresses tool results, terminal output, `read_file` payloads, web intake &
+  `web_search` results, JSON arrays (TOON v2 tables), source code (AST
+  skeletonization + 512 KB large-file pointer), `grep`/`rg` search hits, wide
+  lines (`>= 500` chars), tracebacks, diffs, test-runner output and build logs.
+  Cold `skill_view` strips empty boilerplate only so SOP rules stay 100% intact,
+  while repeat reads hit a 1-line session cache stub.
+- Every transform writes the original to a durable SQLite WAL + Zstd store (with
+  a 16 KB-capped FTS5 BM25 index per chunk) and ships a `#ref` marker.
+  `trimtok_retrieve` returns exact slices/sections across turns and restarts, and
+  `trimtok_exec` runs Python over `$TRIMTOK_PAYLOAD` without loading it into
+  context.
+- Deterministic: no LLM, no network, no API key, no data leaves the machine.
+- Fail-open by design: the pipeline never raises and never blocks the original
+  output. A monotonic 200 ms guard bounds regex and AST loops and ships verbatim
+  (or bounded head+tail) on expiry.
+- Reports characters, not model tokens, and separates attempted from delivered
+  savings. `eval/audit_honesty.py` recomputes claimed vs proven savings and reports
+  the gap; telemetry is reported per release so a fixed bucket cannot hide inside
+  an all-versions average.
+- Measured on a fixed 32-payload corpus (1,135,441 chars, v5.9.9): **72.53%**
+  proven character reduction (823,487 chars, `eval/audit_honesty.py`) with
+  **0 unproven characters** and 0 gate failures (`SKILL.md` and instruction
+  files pass through verbatim under `passthrough_policy`); **8/8 (100%)**
+  fix-locate accuracy at 53.9% token reduction (`59,609 -> 27,463 tok`);
+  **9/9 (100%)** decision-equivalence tokens retained; **1,000/1,000** fuzz pass.
+- Standalone health & write-safety guardrails: `trimtok doctor --json`
+  verifies SQLite integrity, CCR FTS5
+  sync, and telemetry; `trimtok guard-check <path> --json` and the Hermes
+  `pre_tool_call` hook reject writes that persist `[tt:...]` stub markers to disk.
+- Integrates with Hermes (automatic in-path plugin hooks including
+  `pre_tool_call` write guard, terminal double-hook dedup, and native
+  `context.engine: trimtok` with 80-char stash previews) and with Antigravity
+  via its hook plugin. Other hosts (Claude Code, Cursor, Codex, Gemini,
+  Windsurf, VS Code, Cline, OpenCode) use the CLI: `trimtok compress`,
+  `trimtok wrap`, `trimtok retrieve`, `trimtok exec`.
+  Host-by-host detail: docs/INSTALL.md.
+- Measured on the fixed 32-payload corpus: **72.53% proven character reduction
+  with 0 unproven characters** and 0 gate failures; 8/8 bug-locate accuracy at
+  52.2% token reduction; 12/12 adversarial vectors; 371 pytest tests.
+- **Reports its own cost.** `trimtok gain` shows savings, fixed overhead,
+  payback break-even, binary invariants (spill risk, surrogate cleans) and a
+  chars-per-token sensitivity band. `trimtok cost` reports net tokens after
+  subtracting schema overhead per session and the characters the model
+  retrieves back — CPU and storage are reported separately because they are not
+  tokens.
+- Python 3.10+, MIT licence, v5.13.0 (git-clone distribution; no PyPI package).
+
+## Not what it is
+
+- Not a learned/lossy prompt compressor: it does not drop semantic content it
+  cannot prove is redundant, so tools such as LLMLingua will beat it on dense
+  natural-language prose.
+- Not a prompt-cache system-prompt rewriter and not an output-brevity prompt.
+- Not a hosted proxy: it runs on your machine, in-process.
+
+## Docs
+
+- [README](https://github.com/Stxyu-p/trimtok/blob/main/README.md): what it does,
+  install, configuration, per-lane mechanisms.
+- [Install and wiring](https://github.com/Stxyu-p/trimtok/blob/main/docs/INSTALL.md):
+  git-clone install (the only channel), where the CCR store
+  lives, and how the Hermes plugin / Antigravity hooks wire in.
+- [How trimtok compares](https://github.com/Stxyu-p/trimtok/blob/main/docs/COMPARISON.md):
+  head-to-head table against LLMLingua, claw-compactor, leanctx, squeez,
+  token-crunch, glyphdown and cctx, plus why their percentages are not comparable,
+  and where trimtok is weaker.
+- [Changelog](https://github.com/Stxyu-p/trimtok/blob/main/CHANGELOG.md): every
+  release with the measurement that justified it.
+- [Token-saver research notes](https://github.com/Stxyu-p/trimtok/blob/main/docs/research-token-saver.md)
+
+## Install
+
+```bash
+git clone https://github.com/Stxyu-p/trimtok trimtok
+cd trimtok
+python -m pip install -r requirements.txt   # runtime deps: msgspec, rapidfuzz, tiktoken, zstandard
+python -m trimtok gain               # what it actually saved, from your own telemetry
+```
+
+## Optional
+
+- [Issues](https://github.com/Stxyu-p/trimtok/issues)

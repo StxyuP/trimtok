@@ -1,0 +1,337 @@
+"""Tests for Trimtok Antigravity (AGY) lifecycle hooks."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import importlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = REPO_ROOT / "agy-plugin" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+
+def _iso_ago(seconds: int) -> str:
+    """Return an ISO-8601 UTC timestamp offset into the past."""
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _write_transcript(path: pathlib.Path, input_tokens: int, cache_tokens: int, created_at: str, model: str = "gemini-pro") -> None:
+    """Write a minimal JSONL transcript entry with token counts."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {
+        "input_tokens": input_tokens,
+        "cache_read_tokens": cache_tokens,
+        "model": model,
+        "created_at": created_at,
+    }
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+
+class TestAgyHooks(unittest.TestCase):
+    """End-to-end unit tests for agy_common, agy_pre_invocation, agy_pre_read_gate, agy_pre_tool_use, and agy_run_compressed."""
+
+    def setUp(self) -> None:
+        """Isolate AGY state, CCR dir, and gemini root in a temporary directory."""
+        self.tmp = tempfile.TemporaryDirectory(prefix="tt-agy-hooks-", ignore_cleanup_errors=True)
+        self.root = pathlib.Path(self.tmp.name)
+        self._env_backup = dict(os.environ)
+        os.environ["TRIMTOK_DATA_DIR"] = str(self.root / "ccr")
+        os.environ["TRIMTOK_AGY_STATE_DIR"] = str(self.root / "state")
+        os.environ["TRIMTOK_GEMINI_ROOT"] = str(self.root / ".gemini")
+        os.environ.pop("TRIMTOK_AGY_DIR", None)
+        os.environ.pop("TRIMTOK_AGY_DISABLE", None)
+
+    def tearDown(self) -> None:
+        """Restore environment variables and remove temp files."""
+        os.environ.clear()
+        os.environ.update(self._env_backup)
+        self.tmp.cleanup()
+
+    def test_imports_clean_without_trimtok_agy_dir(self) -> None:
+        """Verify all AGY hook scripts import cleanly when TRIMTOK_AGY_DIR is unset."""
+        for mod_name in (
+            "agy_common",
+            "agy_pre_invocation",
+            "agy_pre_read_gate",
+            "agy_pre_tool_use",
+            "agy_run_compressed",
+        ):
+            mod = importlib.import_module(mod_name)
+            importlib.reload(mod)
+            self.assertIsNotNone(mod)
+
+    def test_pre_invocation_soft_tip_idle_and_rearm(self) -> None:
+        """Verify 0-token UI tips, cache TTL pre-warn/cold alert, hard warn, and /compact re-arm."""
+        import agy_common
+        import agy_pre_invocation as pre_inv
+
+        transcript = self.root / "logs" / "transcript_full.jsonl"
+        conv_id = "conv-pre-inv-1"
+
+        # Below threshold -> silent {}
+        _write_transcript(transcript, 10_000, 30_000, _iso_ago(10))
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
+
+        # 105k context -> 0-model-token UI tip
+        _write_transcript(transcript, 5_000, 100_000, _iso_ago(10))
+        res = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
+        step = res["injectSteps"][0]["systemMessage"]
+        self.assertEqual(step["systemMessage"], "")
+        self.assertIn("105k tokens", step["metadata"]["user_markdown"])
+
+        # Same tier again -> silent {}
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
+
+        # Idle 4m30s (270s) at 105k -> cache warmth pre-warning (0 model tokens)
+        _write_transcript(transcript, 5_000, 100_000, _iso_ago(270))
+        prewarn = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
+        step = prewarn["injectSteps"][0]["systemMessage"]
+        self.assertEqual(step["systemMessage"], "")
+        self.assertIn("Cache Warmth", step["metadata"]["user_markdown"])
+
+        # Idle 6m (360s) at 105k -> cold cache alert (0 model tokens)
+        _write_transcript(transcript, 5_000, 100_000, _iso_ago(360))
+        cold = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
+        step = cold["injectSteps"][0]["systemMessage"]
+        self.assertEqual(step["systemMessage"], "")
+        self.assertIn("likely expired", step["metadata"]["user_markdown"])
+
+        # 250k -> model-facing hard warning
+        _write_transcript(transcript, 10_000, 240_000, _iso_ago(5))
+        hard = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
+        step = hard["injectSteps"][0]["systemMessage"]
+        self.assertIn("[trimtok context guard]", step["systemMessage"])
+
+        # Seed seen_reads then simulate /compact drop (250k -> 45k) -> must clear caches & re-arm
+        cpath = agy_common.conv_state_path(conv_id)
+        st = agy_common.load_json_dict(cpath)
+        st["seen_reads"] = {"foo|1|100": {"mtime_ns": 1, "step": 1, "warned": False}}
+        st["seen_searches"] = {"grep_search|.|foo|": {"step": 1, "warned": False}}
+        agy_common.save_conv_state(cpath, st)
+
+        _write_transcript(transcript, 5_000, 40_000, _iso_ago(5))
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
+        after = agy_common.load_json_dict(cpath)
+        self.assertEqual(after["threshold"], 0)
+        self.assertEqual(after["seen_reads"], {})
+        self.assertEqual(after["seen_searches"], {})
+
+    def test_rotated_chunk_transcript_discovery(self) -> None:
+        """Verify rotated chunks/transcript_full/*.jsonl are scanned when main file is absent."""
+        import agy_common
+
+        chunk = self.root / "logs" / "chunks" / "transcript_full" / "0001.jsonl"
+        _write_transcript(chunk, 12_000, 88_000, _iso_ago(5))
+        tokens, model, _ = agy_common.read_latest_context_tokens(str(self.root / "logs" / "transcript.jsonl"))
+        self.assertEqual(tokens, 100_000)
+        self.assertEqual(model, "gemini-pro")
+
+    def test_read_gate_vision_bypass_lockfile_and_single_line_spill(self) -> None:
+        """Verify media bypass, lockfile preview gate, and giant single-line spill guard."""
+        import agy_pre_read_gate as gate
+
+        # 1. Media/Vision bypass
+        img = self.root / "shot.png"
+        img.write_bytes(b"\x89PNG" + b"0" * 50_000)
+        res = gate.handle_pre_read({"toolCall": {"name": "read_file", "args": {"Path": str(img)}}})
+        self.assertEqual(res["decision"], "allow")
+
+        # 2. Lockfile gate: deny once with preview, allow on retry
+        lock = self.root / "package-lock.json"
+        lock.write_text("\n".join(f'  "pkg-{i}": "1.0.{i}",' for i in range(400)), encoding="utf-8")
+        payload = {"conversationId": "conv-lock", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(lock)}}}
+        first = gate.handle_pre_read(payload)
+        self.assertEqual(first["decision"], "deny")
+        self.assertIn("[trimtok lockfile gate]", first["reason"])
+        self.assertIn("CCR ref: #c", first["reason"])
+        retry = gate.handle_pre_read({**payload, "stepIdx": 2})
+        self.assertEqual(retry["decision"], "allow")
+
+        # 3. Giant single-line spill guard (>20 KB line)
+        minified = self.root / "bundle.json"
+        minified.write_text('{"data":"' + ("x" * 25_000) + '"}\n', encoding="utf-8")
+        sp_payload = {"conversationId": "conv-spill", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(minified)}}}
+        first_sp = gate.handle_pre_read(sp_payload)
+        self.assertEqual(first_sp["decision"], "deny")
+        self.assertIn("[trimtok spill guard]", first_sp["reason"])
+        retry_sp = gate.handle_pre_read({**sp_payload, "stepIdx": 2})
+        self.assertEqual(retry_sp["decision"], "allow")
+
+    def test_read_dedupe_contiguous_union_and_write_invalidation(self) -> None:
+        """Verify contiguous-union read dedupe and immediate invalidation on write_file."""
+        import agy_pre_read_gate as gate
+        import agy_pre_tool_use as pre_tool
+
+        src = self.root / "sample.py"
+        src.write_text("\n".join(f"x_{i} = {i}" for i in range(250)) + "\n", encoding="utf-8")
+        conv_id = "conv-dedupe"
+
+        def _read(step: int, s: int, e: int) -> dict:
+            """Invoke handle_pre_read for a bounded slice of src."""
+            return gate.handle_pre_read(
+                {
+                    "conversationId": conv_id,
+                    "stepIdx": step,
+                    "toolCall": {"name": "read_file", "args": {"Path": str(src), "StartLine": s, "EndLine": e}},
+                }
+            )
+
+        self.assertEqual(_read(1, 1, 100)["decision"], "allow")
+        self.assertEqual(_read(2, 101, 200)["decision"], "allow")
+
+        # Contiguous union (1..200) covers 50..150 -> deny once, allow on immediate retry
+        dup = _read(3, 50, 150)
+        self.assertEqual(dup["decision"], "deny")
+        self.assertIn("[trimtok read dedupe]", dup["reason"])
+        self.assertEqual(_read(4, 50, 150)["decision"], "allow")
+
+        # Retrying 50..150 must not silence warning for another covered sub-range 10..40
+        self.assertEqual(_read(5, 10, 40)["decision"], "deny")
+
+        # Editing the file invalidates cached read slices immediately
+        pre_tool.handle_pre_tool_use(
+            {
+                "conversationId": conv_id,
+                "toolCall": {"name": "edit_file", "args": {"Path": str(src), "Replacement": "x_0 = 99"}},
+            }
+        )
+        self.assertEqual(_read(6, 10, 40)["decision"], "allow")
+
+    def test_structured_outline_auto_skeleton(self) -> None:
+        """Verify whole-file auto-skeleton handles large Markdown files and allows repeat override."""
+        import agy_pre_read_gate as gate
+
+        doc = self.root / "guide.md"
+        sections = []
+        for i in range(1, 30):
+            sections.append(f"## Section {i}\n" + ("body line content here\n" * 35))
+        doc.write_text("\n".join(sections), encoding="utf-8")
+        payload = {"conversationId": "conv-md", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(doc)}}}
+        first = gate.handle_pre_read(payload)
+        self.assertEqual(first["decision"], "deny")
+        self.assertIn("[trimtok auto-skeleton]", first["reason"])
+        self.assertIn("## Section 1", first["reason"])
+        second = gate.handle_pre_read({**payload, "stepIdx": 2})
+        self.assertEqual(second["decision"], "allow")
+
+    def test_pre_tool_use_prefix_guard_stub_guard_search_board_subagent(self) -> None:
+        """Verify prefix-edit guard, stub write-back guard, search dedupe, board cap, and subagent hint."""
+        import agy_pre_tool_use as pre_tool
+
+        conv_id = "conv-router"
+        transcript = self.root / "logs" / "transcript_full.jsonl"
+        _write_transcript(transcript, 10_000, 90_000, _iso_ago(10))
+
+        # 1. Stub write-back guard
+        stub_res = pre_tool.handle_pre_tool_use(
+            {
+                "conversationId": conv_id,
+                "toolCall": {
+                    "name": "write_file",
+                    "args": {"Path": str(self.root / "app.py"), "Content": "[tt:folded L1-L50 (50L) #c1]"},
+                },
+            }
+        )
+        self.assertEqual(stub_res["decision"], "deny")
+
+        # 2. Prefix-edit cache guard at >=80k context -> ask
+        gemini_md = self.root / ".gemini" / "GEMINI.md"
+        gemini_md.parent.mkdir(parents=True, exist_ok=True)
+        gemini_md.write_text("# rules\n", encoding="utf-8")
+        prefix_res = pre_tool.handle_pre_tool_use(
+            {
+                "conversationId": conv_id,
+                "transcriptPath": str(transcript),
+                "toolCall": {"name": "edit_file", "args": {"Path": str(gemini_md), "Replacement": "# updated"}},
+            }
+        )
+        self.assertEqual(prefix_res["decision"], "ask")
+        self.assertIn("[trimtok cache guard]", prefix_res["reason"])
+
+        # 3. Search dedupe + write invalidation
+        search_payload = {
+            "conversationId": conv_id,
+            "stepIdx": 10,
+            "toolCall": {"name": "grep_search", "args": {"SearchPath": str(self.root), "Query": "needle"}},
+        }
+        self.assertEqual(pre_tool.handle_pre_tool_use(search_payload)["decision"], "allow")
+        self.assertEqual(pre_tool.handle_pre_tool_use({**search_payload, "stepIdx": 11})["decision"], "deny")
+        self.assertEqual(pre_tool.handle_pre_tool_use({**search_payload, "stepIdx": 12})["decision"], "allow")
+
+        # 4. read_board default cap
+        board_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "read_board", "args": {}}})
+        self.assertEqual(board_res.get("overwrite"), {"limit": 25})
+        board_explicit = pre_tool.handle_pre_tool_use({"toolCall": {"name": "read_board", "args": {"limit": 50}}})
+        self.assertNotIn("overwrite", board_explicit)
+
+        # 5. invoke_subagent idempotent budget hint
+        sub_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "invoke_subagent", "args": {"Prompt": "Audit foo.py"}}})
+        prompt1 = sub_res["overwrite"]["Prompt"]
+        self.assertIn("[Trimtok Budget]", prompt1)
+        sub_res2 = pre_tool.handle_pre_tool_use({"toolCall": {"name": "invoke_subagent", "args": {"Prompt": prompt1}}})
+        self.assertNotIn("overwrite", sub_res2)
+
+        # 6. run_command wrap vs skip + PowerShell quote escaping
+        wrap_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "pytest -q"}}})
+        self.assertIn("agy_run_compressed.py", wrap_res["overwrite"]["CommandLine"])
+        skip_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "trimtok status"}}})
+        self.assertNotIn("overwrite", skip_res)
+        self.assertEqual(pre_tool._ps_quote("a'b"), "'a''b'")
+
+    def test_step_idx_fallback_and_tool_telemetry_hook(self) -> None:
+        """Verify dedupe works without stepIdx and logs under hook='tool' for trimtok gain."""
+        import agy_pre_read_gate as gate
+        import agy_pre_tool_use as pre_tool
+
+        src = self.root / "nostep.py"
+        src.write_text("\n".join(f"v_{i} = {i}" for i in range(60)) + "\n", encoding="utf-8")
+
+        p_read = {"conversationId": "conv-nostep", "toolCall": {"name": "read_file", "args": {"Path": str(src), "StartLine": 1, "EndLine": 40}}}
+        self.assertEqual(gate.handle_pre_read(p_read)["decision"], "allow")
+        self.assertEqual(gate.handle_pre_read(p_read)["decision"], "deny")
+        self.assertEqual(gate.handle_pre_read(p_read)["decision"], "allow")
+
+        p_search = {"conversationId": "conv-nostep", "toolCall": {"name": "grep_search", "args": {"SearchPath": str(self.root), "Query": "v_1"}}}
+        self.assertEqual(pre_tool.handle_pre_tool_use(p_search)["decision"], "allow")
+        self.assertEqual(pre_tool.handle_pre_tool_use(p_search)["decision"], "deny")
+
+        usage_file = self.root / "ccr" / "usage.jsonl"
+        rows = [json.loads(ln) for ln in usage_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertTrue(any(r.get("hook") == "tool" and r.get("cmd") == "read_file" for r in rows))
+        self.assertTrue(any(r.get("hook") == "tool" and r.get("cmd") == "grep_search" for r in rows))
+
+    def test_doctor_agy_health(self) -> None:
+        """Verify the doctor agy_plugin_health check."""
+        from trimtok import core, report
+
+        pdir = self.root / ".gemini" / "config" / "plugins" / "trimtok"
+        (pdir / "scripts").mkdir(parents=True, exist_ok=True)
+        (pdir / "plugin.json").write_text(json.dumps({"version": core.VERSION}), encoding="utf-8")
+        (pdir / "hooks.json").write_text(
+            json.dumps({"t": {"PreInvocation": [{"type": "command", "command": "python scripts/agy_pre_invocation.py"}]}}),
+            encoding="utf-8",
+        )
+        (pdir / "scripts" / "agy_pre_invocation.py").write_text("# ok\n", encoding="utf-8")
+        ok_chk = report._check_agy_plugin_health(core.VERSION)
+        self.assertIsNotNone(ok_chk)
+        self.assertEqual(ok_chk["status"], "ok")
+
+        # Duplicate enabled legacy hook -> warn
+        (self.root / ".gemini" / "config" / "hooks.json").write_text(
+            json.dumps({"trimtok-agy": {"enabled": True}}),
+            encoding="utf-8",
+        )
+        warn_chk = report._check_agy_plugin_health(core.VERSION)
+        self.assertEqual(warn_chk["status"], "warn")
+        self.assertIn("duplicate legacy trimtok-agy", warn_chk["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

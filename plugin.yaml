@@ -1,0 +1,103 @@
+name: trimtok
+description: "Local, deterministic context compressor for AI coding agents: compresses tool results, terminal output, file reads, web intake and JSON/code payloads in-process, with every original retrievable from a SQLite WAL + Zstd store by #ref. No model in the hot path, fail-open under a 200 ms guard."
+entry_point: __init__.py
+author: "P Choke & MIKA"
+provides_hooks:
+  - pre_tool_call
+  - transform_terminal_output
+  - transform_tool_result
+  - post_llm_call
+  - on_session_start
+  - on_session_end
+provides_tools:
+  - trimtok_retrieve
+  - trimtok_exec
+config_schema:
+  enabled:
+    type: bool
+    default: true
+    description: Master switch for all hooks (fail-open; false = passthrough).
+  guard_ms:
+    type: float
+    default: 200
+    description: Fail-open deadline budget in ms (1-1000); hooks return the original text when exceeded. 200 covers the observed p99 (63ms) and worst real case (145ms); at 50 every payload over ~9K tokens timed out and saved nothing.
+  phase2_enabled:
+    type: bool
+    default: true
+    description: transform_tool_result switch (cross-turn fold).
+  mask_enabled:
+    type: bool
+    default: true
+    description: post_llm_call fold-index expiry (turn freshness mask).
+  mask_keep_turns:
+    type: int
+    default: 2
+    description: Fold-index keeps content from this many recent turns.
+  audit_enabled:
+    type: bool
+    default: true
+    description: Record compression savings to audit.jsonl log.
+  usage_enabled:
+    type: bool
+    default: true
+    description: Record every hook invocation (all gates + retrieves) to usage.jsonl for long-horizon use-case data.
+  toon_enabled:
+    type: bool
+    default: true
+    description: Lossless JSON to TOON columnar tables (round-trip verified; folds only when >=4 BPE tokens are saved).
+  toon_mode:
+    type: str
+    default: auto
+    description: "Model-aware TOON gate: auto = TOON for families with a track record on columnar text, minified JSON otherwise; always = always TOON; never = always minified JSON."
+  model_family:
+    type: str
+    default: ""
+    description: Target model family (e.g. claude, gpt, qwen). Empty means "unknown" and keeps TOON enabled so nothing regresses silently.
+  policy_enabled:
+    type: bool
+    default: true
+    description: Content policy — secrets, security-policy files and patch payloads stay byte-exact instead of being compressed.
+  context_pressure:
+    type: float
+    default: 0.0
+    description: Fraction of the context window already used (0..1). Drives adaptive compression — <0.35 keeps more lines (light), >0.75 folds harder (aggressive). Hooks may pass it per call.
+  adaptive_enabled:
+    type: bool
+    default: true
+    description: Let context_pressure scale the line budget and fold threshold. Disable to pin the level to normal.
+  min_chars:
+    type: int
+    default: 2048
+    description: Minimum output size before compression kicks in.
+  exclude_commands:
+    type: list
+    default: []
+    description: Normalized command prefixes that bypass terminal-output compression.
+  exclude_tools:
+    type: list
+    default: []
+    description: Exact Hermes tool names that bypass tool-result compression.
+  max_lines:
+    type: int
+    default: 120
+    description: Default line budget for terminal output.
+  host_result_chars:
+    type: int
+    default: 0
+    description: Chars this host inlines before spilling a tool result to disk (HEAD_TAIL folds at this size). 0 = auto (host default, else 100000). Set it when the model window is small - Hermes resolves clamp(ctx*4*0.15, 8000, 100000).
+  ccr_max_entries:
+    type: int
+    default: 5000
+    description: Maximum cached originals in CCR before the oldest are evicted (the 50MB byte cap is the real limiter; 1000 dropped refs still live in transcripts).
+  ccr_max_bytes:
+    type: int
+    default: 52428800
+    description: Maximum byte cap for CCR storage (default 50MB).
+  ccr_ttl_hours:
+    type: int
+    default: 168
+    description: Hours before cached originals expire (default 168 = 7 days; stubs stay in transcripts for weeks, and 30/2,534 refs resolved at 24h).
+  allow_stub_write:
+    type: bool
+    default: false
+    description: Allow mutating tool calls containing [tt:...] stub markers (default false blocks stub write-back corruption).
