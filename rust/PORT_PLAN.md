@@ -29,16 +29,25 @@ python rust/parity/check.py    # gate; must print "32/32 identical", exit 0
 
 ## Inventory (measured over `trimtok/**.py`)
 
-23 modules · 13,514 lines · 125 compiled regexes.
+30 modules · 13,601 lines · 140 `re.compile` calls (125 literal patterns + 15 built at
+runtime). Counted by walking every module with `ast`: a grep for `re.compile` also
+returns 140, but it cannot tell a literal pattern from one assembled at runtime, and
+only the 125 literals can be classified automatically.
 
-Blockers — Rust's `regex` crate has no lookaround or backref:
+Blockers — Rust's `regex` crate has no lookaround or backref. All 8 are lookaround;
+**no pattern in the package uses a backreference**:
 
 | module | line | features |
 |---|---|---|
-| `signals.py` | 210 | backref + lookahead + lookbehind + `\b` |
+| `signals.py` | 210 | lookbehind + lookahead + `\b` |
 | `signals.py` | 127, 248, 249, 250, 297 | lookahead / lookbehind |
 | `context_engine.py` | 65 | lookbehind + `\b` |
 | `dedup.py` | 125 | lookahead |
+
+The 15 runtime-built patterns (`filters.py` 228–239, `policy.py` 197, `context_engine.py`
+60, `__init__.py` 489) are invisible to the AST walk and must be read before Phase 2.
+One pattern uses named groups (`pruners/skeleton.py:14`, `(?P<indent>…)`), which Rust's
+`regex` supports — not a blocker.
 
 Every other module is blocker-free. `(?i)` appears in 7 patterns (`ccr`, `core`,
 `pruners`, `dedup_file_lane`, `policy`, `tiered_shave`, `lossless_min`) — portable, but
@@ -46,8 +55,10 @@ case-folding semantics must be pinned by fuzz, with the U+0130 case as a require
 
 ## Phases
 
-1. **`pruners.py`** — 1,017 lines, 22 regexes, no blockers. Largest regex surface and on
-   the hot path.
+1. **`pruners/` package** — 7 modules, 1,104 lines, 22 regexes, no regex blockers.
+   Largest regex surface and on the hot path. `skeleton.py` additionally depends on
+   Python's `ast`, so `smart_skeletonize_code` needs a parser decision before it can
+   move; the other six modules port as-is.
 2. **`policy.py` + `guard.py` + `filters.py`** — security boundary and guards. The
    literal-prefilter idea is sound only for the six case-sensitive secret rules; the
    `(?i)` keyword rule keeps the full regex.
