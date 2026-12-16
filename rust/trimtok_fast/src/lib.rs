@@ -9,6 +9,10 @@ static DIGIT_RUN_RE: OnceLock<Regex> = OnceLock::new();
 static TS_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
 static PID_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
 static SESSION_ID_RE: OnceLock<Regex> = OnceLock::new();
+static ERROR_RE: OnceLock<Regex> = OnceLock::new();
+static BENIGN_RE: OnceLock<Regex> = OnceLock::new();
+static PASS_VERDICT_RE: OnceLock<Regex> = OnceLock::new();
+static HARD_FAIL_RE: OnceLock<Regex> = OnceLock::new();
 
 fn exempt_re() -> &'static Regex {
     // Rust regex has no look-around. Python (?<!\d):\d{2,5}\b -> (?:^|[^\d]):\d{2,5}\b
@@ -65,6 +69,84 @@ fn session_id_re() -> &'static Regex {
     SESSION_ID_RE.get_or_init(|| {
         Regex::new(r"(?i)\[local-[0-9a-f]{16,}\]").expect("SESSION_ID_RE must compile")
     })
+}
+
+fn error_re() -> &'static Regex {
+    // signals._ERROR_RE (t13 fault port). Rust regex has no look-around:
+    // every (?<![A-Za-z0-9_]) lead becomes (?:^|[^A-Za-z0-9_]) and every
+    // (?![A-Za-z0-9_]) tail becomes (?:[^A-Za-z0-9_]|$) — consuming the guard
+    // char does not change the boolean verdict (same trick as t11 EXEMPT_RE).
+    // EXCEPTION: the status/http sub-branches carry BOTH (?![0-9]) and the
+    // outer (?![A-Za-z0-9_]) at the same position; merged here as
+    // (?:[^0-9A-Za-z_]|$) with NO outer tail on those branches.
+    // Proven verdict-equivalent vs Python on 6,114 lines (golden + adversarial
+    // + fuzz) in t13_fault_proof2.py.
+    ERROR_RE.get_or_init(|| {
+        Regex::new(concat!(
+            r#"(?i)(?:^|[^A-Za-z0-9_])(?:error(?:s)?|exception|traceback|fail(?:ed|ures?|s)?|panic(?:ked)?|fatal|critical|warn(?:ing|ings)?|denied|refused|timeout|seg(?:fault|mentation\s+fault)|sig(?:segv|abrt|bus|kill|term)|undefined\s+reference|killed|assert(?:ion)?(?:error|ion|\s+failed)?|oom(?:killed)?|npm\s+err!|epipe|exit\s+(?:code|status)\s+[1-9]\d*|out\s+of\s+memory|bad\s+gateway|ข้อผิดพลาด|ผิดพลาด|ล้มเหลว|ขัดข้อง)(?:[^A-Za-z0-9_]|$)"#,
+            r#"|(?:^|[^A-Za-z0-9_])(?:status(?:_code)?[=:\s]+5\d{2}(?:[^0-9A-Za-z_]|$)|http[/\d.\s]*5\d{2}(?:[^0-9A-Za-z_]|$))"#,
+            r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception)\b",
+            r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Fault|Panic|Alert):",
+            r"|(?:^|[^A-Za-z0-9_])(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]{2,}:",
+            r"|\[(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]+\]",
+            r"|no such file|cannot stat|unable to locate|cannot (?:open|access)",
+            r"|(?:^|[^A-Za-z0-9_])err_[a-z0-9_]{2,}",
+            r#"|\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP/[\d.]+)?"?\s+5\d{2}(?:[^0-9]|$)"#,
+            r"|^\s*(?:File |  at |Caused by:|\d+:\s+0x[0-9a-fA-F]+)",
+        ))
+        .expect("ERROR_RE must compile")
+    })
+}
+
+fn benign_re() -> &'static Regex {
+    // signals._BENIGN_RE: leading (?<![A-Za-z0-9_]) -> (?:^|[^A-Za-z0-9_]).
+    // Used only for .sub(" ", probe) before ERROR search (see fault_batch);
+    // consuming the guard char into the replaced span is harmless there since
+    // the span becomes a space either way.
+    BENIGN_RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:^|[^A-Za-z0-9_])(?:no\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|fail|fails|exception|exceptions|fault|faults|panic|panics|assertion|assertions|issue|issues|problem|problems)|(?:0|zero)\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|exception|exceptions|issue|issues|problem|problems)|without\s+(?:error|errors|warning|warnings|warn|warns|failure|failures)|error[- ](?:handling|policy|recovery|detection|reporting|checking|tracking|summary|count|counts|free|bound|bounds|tolerant|correction))",
+        )
+        .expect("BENIGN_RE must compile")
+    })
+}
+
+fn pass_verdict_re() -> &'static Regex {
+    // signals._PASS_VERDICT_RE — no lookaround; direct transliteration.
+    PASS_VERDICT_RE.get_or_init(|| {
+        Regex::new(
+            r"^\s*(?:(?:PASS|PASSED)\b|\[OK\]|\[PASS\]|[✓✔](?:\s|$))|^\s*(?:OK|ok)\s*$|^\s*ok\s+\S+\s+[\d.]+\s*s\s*$|\.\.\.\s+(?:ok|PASSED|skipped|SKIPPED)\s*$",
+        )
+        .expect("PASS_VERDICT_RE must compile")
+    })
+}
+
+fn hard_fail_re() -> &'static Regex {
+    // signals._HARD_FAIL_RE — literal alternation, direct transliteration.
+    HARD_FAIL_RE.get_or_init(|| {
+        Regex::new(r"(?:FAILED|FAIL:|ERROR:|Traceback|panic:|AssertionError)")
+            .expect("HARD_FAIL_RE must compile")
+    })
+}
+
+/// Faithful port of signals._compute_fault verdict (t13). The Python pipeline
+/// (lower -> ws-collapse -> hint prefilter -> PASS/HARD guard -> BENIGN strip
+/// -> ERROR search) is verdict-equivalent to the direct form below on 8,041
+/// corpus lines incl. tab/double-space fuzz (t13_fault_proof3.py), so the
+/// batch path skips lower/hint/ws-collapse entirely. Line-wise contract:
+/// lines come from split-on-newline and never contain a newline, so $ is end-of-line.
+fn fault_line(line: &str) -> bool {
+    if pass_verdict_re().is_match(line) && !hard_fail_re().is_match(line) {
+        return false;
+    }
+    let probe = benign_re().replace_all(line, " ");
+    error_re().is_match(&probe)
+}
+
+/// Batch verdicts for a whole payload (t13). One FFI crossing.
+#[pyfunction]
+fn fault_batch(lines: Vec<String>) -> Vec<bool> {
+    lines.iter().map(|l| fault_line(l)).collect()
 }
 
 /// Faithful port of core._normalize_line (strip ts/pid prefix, then trim).
@@ -298,5 +380,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(normalize_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fuzzy_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(fault_batch, m)?)?;
     Ok(())
 }

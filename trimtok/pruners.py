@@ -11,9 +11,9 @@ import re
 from typing import Any
 
 try:
-    from .signals import is_important, seen_lines
+    from .signals import KEEP_PREFIX, _fault_batch, is_important, seen_lines
 except ImportError:
-    from signals import is_important, seen_lines
+    from signals import KEEP_PREFIX, _fault_batch, is_important, seen_lines
 
 
 # ---------------------------------------------------------------------------
@@ -323,8 +323,11 @@ def _render_segment(
     if n <= _KEEP_ALL:
         return ([path] + raw) if had_header else raw
     keep = {0, n - 1}
-    for i, (_, _, line) in enumerate(hits):
-        if is_important(line):
+    # is_important == TRIMTOK_KEEP prefix OR fault verdict; in _render_segment
+    # the batch runs on raw hit lines, KEEP-prefix hits included via startswith.
+    fault_flags = _fault_batch(raw)
+    for i, line in enumerate(raw):
+        if line.startswith(KEEP_PREFIX) or fault_flags[i]:
             keep.add(i)
     defs: list[str] = []
     seen: set[str] = set()
@@ -894,12 +897,19 @@ _PASS_TEST_RE = re.compile(
 _TEST_SUMMARY_RE = re.compile(
     r"(?:^Ran \d+ tests? in |\b\d+ passed\b|^FAILED\b|^FAIL:|^ERROR:)", re.M
 )
+# Subset prefilter: every regex branch needs at least one of these literals, so
+# absence proves no match (regex is case-sensitive). Skipping the full-string
+# regex sweep on plain logs is worth ~20ms per 224KB payload; the regex still
+# confirms whenever any literal is present.
+_TEST_SUMMARY_HINTS = ("Ran ", "passed", "FAILED", "FAIL:", "ERROR:")
 
 
 def prune_test_runner(text: str) -> tuple[str, int]:
     """Collapse verbose passing test lines while preserving all failures and summaries."""
     try:
-        if not text or not _TEST_SUMMARY_RE.search(text):
+        if not text or not any(h in text for h in _TEST_SUMMARY_HINTS):
+            return text, 0
+        if not _TEST_SUMMARY_RE.search(text):
             return text, 0
         lines = text.split("\n")
         pass_idxs = [

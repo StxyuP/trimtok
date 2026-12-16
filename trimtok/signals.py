@@ -108,6 +108,17 @@ def _fuzzy_batch(strings: list[str], pairs: list[tuple[int, int]]) -> list[float
     return _FAST.fuzzy_batch(_surrogate_safe(strings), pairs)
 
 
+def _fault_batch(lines: list[str]) -> list[bool]:
+    """Port of _compute_fault verdicts for a whole payload (t13).
+
+    Proved verdict-identical to the Python pipeline (lower -> ws-collapse ->
+    hint prefilter -> PASS/HARD guard -> BENIGN strip -> ERROR search) on
+    8,041 corpus lines incl. tab/double-space fuzz (t13_fault_proof3.py) and
+    8,049 lines vs the built extension (t13_fault_verify.py).
+    """
+    return _FAST.fault_batch(_surrogate_safe(lines))
+
+
 # ---------------------------------------------------------------------------
 # 1. BPE Token Estimator & Fast JSON
 # ---------------------------------------------------------------------------
