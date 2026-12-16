@@ -60,6 +60,8 @@ try:
         is_exempt,
         is_exempt as _signals_is_exempt,
         is_important,
+        is_important as _signals_is_important,
+        _fault_batch,
         strip_ansi,
         adaptive_terminal_head,
         score_anchor_preservation,
@@ -82,6 +84,8 @@ except (ImportError, ValueError):
         is_exempt,
         is_exempt as _signals_is_exempt,
         is_important,
+        is_important as _signals_is_important,
+        _fault_batch,
         strip_ansi,
         adaptive_terminal_head,
         score_anchor_preservation,
@@ -291,8 +295,20 @@ def detect_kind(text: str) -> str:
 
 
 def _classify(lines: list[str]) -> list[tuple[str, bool]]:
-    """Single pass importance flags: classify once, reuse across stages."""
-    return [(line, is_important(line)) for line in lines]
+    """Single pass importance flags: classify once, reuse across stages.
+
+    Batch path unless a test patches trimtok.core.is_important; then honour the
+    patched callable per line (identity check against the signals import),
+    exactly like _fold_templates / _fold_repeats. is_important is
+    ``line.startswith(KEEP_PREFIX) or is_fault_line(line)``, so the fence is
+    re-applied here and every fault verdict comes from one FFI crossing
+    instead of one lru_cache lookup per line.
+    """
+    if is_important is not _signals_is_important:
+        return [(line, is_important(line)) for line in lines]
+    faults = _fault_batch(lines)
+    return [(line, line.startswith(_KEEP_PREFIX) or fault)
+            for line, fault in zip(lines, faults)]
 
 
 def _fold_repeats(
