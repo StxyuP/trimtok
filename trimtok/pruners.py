@@ -506,6 +506,12 @@ def smart_skeletonize_code(
     try:
         if deadline is not None:
             deadline.check()
+        # No `def` token anywhere means no FunctionDef/AsyncFunctionDef can
+        # exist, so the fold scan below can only come back empty. Bail before
+        # building an AST: data payloads (JSONL, logs) paid a full parse for a
+        # guaranteed-zero result.
+        if "def" not in text:
+            return text, 0, 0
         tree = ast.parse(text)
     except TimeoutError:
         raise
