@@ -54,16 +54,23 @@ class BailReasonTests(unittest.TestCase):
         clear_session("guard_reason")
 
     def test_unfoldable_file_names_the_cause(self):
-        # One-line functions: the skeleton has nothing to fold, and the reason
-        # must say so instead of looking like a size cutoff.
+        # One-line functions: the skeleton has nothing to fold. The bail reason
+        # stays skeleton_no_gain, but a cold full read now ships outline+ref
+        # (A2) instead of the full body; the ref resolves back to the payload.
+        from trimtok.ccr import get as ccr_get
+
         src = "\n".join(f"def f{i}(): pass" for i in range(600))
+        payload = _payload("/proj/src/flat.py", src)
         out, stats = compress_tool_result(
-            "read_file", _payload("/proj/src/flat.py", src),
+            "read_file", payload,
             args={"path": "/proj/src/flat.py", "offset": 1, "limit": 2000},
             session_id="guard_reason", min_chars=2048,
         )
-        self.assertEqual(stats.get("gate"), "passthrough_reference")
+        self.assertEqual(stats.get("gate"), "ok")
+        self.assertEqual(stats.get("kind"), "file_outline")
         self.assertEqual(stats.get("reason"), "skeleton_no_gain")
+        self.assertLess(len(out), len(payload))
+        self.assertEqual(ccr_get(stats.get("ccr_ref") or ""), payload)
 
 
 if __name__ == "__main__":

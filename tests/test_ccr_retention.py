@@ -42,6 +42,86 @@ class TestCcrRetention(unittest.TestCase):
         self.assertEqual(trimtok.DEFAULT_CCR_MAX_ENTRIES, ccr.DEFAULT_MAX_ENTRIES)
         self.assertGreaterEqual(ccr.DEFAULT_MAX_ENTRIES, report._RETENTION_MIN_ENTRIES)
 
+    def test_cap_parity_across_all_default_sites(self) -> None:
+        # Every default site must resolve to the one store constant. A literal
+        # 1000/24 in any of these signatures reintroduces the silent mismatch:
+        # doctor counted expiry at 24h while the store kept 168h, and the
+        # context engine evicted at 1000 while the plugin promised 5000.
+        import inspect as _inspect
+
+        from trimtok import context_engine
+
+        self.assertEqual(
+            _inspect.signature(context_engine._put_ccr).parameters["max_entries"].default,
+            ccr.DEFAULT_MAX_ENTRIES,
+        )
+        self.assertEqual(
+            _inspect.signature(context_engine.TrimtokContextEngine.__init__).parameters[
+                "ccr_max_entries"
+            ].default,
+            ccr.DEFAULT_MAX_ENTRIES,
+        )
+        self.assertEqual(
+            _inspect.signature(ccr._file_put).parameters["max_entries"].default,
+            ccr.DEFAULT_MAX_ENTRIES,
+        )
+        self.assertEqual(
+            _inspect.signature(report.run_doctor).parameters["ttl_hours"].default,
+            ccr.DEFAULT_TTL_HOURS,
+        )
+        self.assertEqual(
+            _inspect.signature(ccr.FastCCRStore.ttl_hours).parameters["default"].default,
+            ccr.DEFAULT_TTL_HOURS,
+        )
+        engine = context_engine.TrimtokContextEngine()
+        self.assertEqual(engine.ccr_max_entries, ccr.DEFAULT_MAX_ENTRIES)
+        self.assertEqual(engine.ccr_ttl_hours, ccr.DEFAULT_TTL_HOURS)
+
+    def test_get_status_reports_age_and_expired_without_deleting(self) -> None:
+        import time as _time
+        from pathlib import Path as _Path
+
+        ref = ccr.put("status probe payload " + "y" * 500, max_entries=ccr.DEFAULT_MAX_ENTRIES, max_bytes=0)
+        self.assertTrue(ref)
+        fresh = ccr.get_status(ref, ttl_hours=ccr.DEFAULT_TTL_HOURS)
+        self.assertTrue(fresh["found"])
+        self.assertFalse(fresh["expired"])
+        self.assertIsNotNone(fresh["age_seconds"])
+        self.assertGreaterEqual(fresh["age_seconds"], 0.0)
+        self.assertIsNotNone(ccr.get(ref, ttl_hours=ccr.DEFAULT_TTL_HOURS))
+        missing = ccr.get_status("#cdeadbeef00")
+        self.assertFalse(missing["found"])
+        self.assertFalse(missing["expired"])
+
+        # File lane: backdate mtime past a 24h TTL. Probe must report expired
+        # and leave the file in place; only get() may delete it.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = _Path(tmp)
+            try:
+                digest = ccr.put("file lane probe payload " + "w" * 500, dir=base)
+                self.assertTrue(digest)
+                path = base / (digest + ".txt")
+                self.assertTrue(path.is_file())
+                old = _time.time() - (25 * 3600)
+                os.utime(path, (old, old))
+                stale = ccr.get_status(digest, dir=base, ttl_hours=24)
+                self.assertTrue(stale["found"])
+                self.assertTrue(stale["expired"])
+                self.assertGreater(stale["age_seconds"], 24 * 3600)
+                self.assertTrue(path.is_file(), "probe must be non-destructive")
+                self.assertIsNone(ccr.get(digest, dir=base, ttl_hours=24))
+            finally:
+                # Windows cannot unlink an open sqlite handle's directory.
+                ccr.close(dir=base)
+
+    def test_stats_counts_expired_entries(self) -> None:
+        ref = ccr.put("stats expiry payload " + "z" * 500, max_entries=ccr.DEFAULT_MAX_ENTRIES, max_bytes=0)
+        self.assertTrue(ref)
+        # ttl_hours=0 disables expiry everywhere; a huge TTL counts none.
+        self.assertEqual(ccr.stats(ttl_hours=0)["expired_entries"], 0)
+        self.assertGreaterEqual(ccr.stats()["expired_entries"], 0)
+        self.assertIn("entries", ccr.stats())
+
     def test_doctor_warns_when_the_cap_cannot_cover_a_session(self) -> None:
         _put_many(200, max_entries=ccr.DEFAULT_MAX_ENTRIES)
         res = report.run_doctor(data_dir=ccr.default_dir(), max_entries=1000)

@@ -97,7 +97,7 @@ check("fold-pointer", "[@#" in out2)
 check("fold-saved", st2["saved_chars"] > 500)
 check("generic-kind-named", str(st2.get("kind") or "").startswith("tool_"))
 
-# 4. read_file stays verbatim but indexes
+# 4. sub-12k cold plain-text read stays verbatim (A2 fires only >=12k), still indexes
 clear_session(SID + "2")
 big_read = "content line\n" * 500 + "z" * 1000
 out3, st3 = compress_tool_result("read_file", big_read, session_id=SID + "2")
@@ -142,7 +142,7 @@ check("anti-poison-stub-is-honest", "[tt:file_unchanged" in _ap_outs[-1])
 _ap_changed = _ap_body.replace("body line 7", "body line seven")
 _ap_c_out, _ap_c_st = compress_tool_result("read_file", _ap_changed, args=_ap_args, session_id="anti-poison-cap")
 check("anti-poison-resets-on-change",
-      _ap_c_out == _ap_changed or _ap_c_st.get("kind") in ("file_skeleton", "file_cache_hit"))
+      _ap_c_out == _ap_changed or _ap_c_st.get("kind") in ("file_skeleton", "file_cache_hit", "file_outline"))
 
 # 4c. lockfile collapse: large machine-generated lockfile collapses to a CCR-backed stub
 _lock_body = __import__("json").dumps({"name": "app", "version": "1.0.0", "packages": {f"pkg-{i}": {"v": f"0.{i}"} for i in range(300)}}, indent=2)

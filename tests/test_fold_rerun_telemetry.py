@@ -90,12 +90,18 @@ class TestFoldRerunTelemetry(unittest.TestCase):
 
         def folded(r: dict) -> bool:
             """Return True when this row actually shipped a compressed payload."""
-            return r.get("gate") == "ok" and int(r.get("saved") or 0) > 0
+            if r.get("gate") == "ok" and int(r.get("saved") or 0) > 0:
+                return True
+            # B2b: a rerun pointer row keeps the chain flagged (same ref).
+            return bool(r.get("rerun_pointer") or r.get("gate") == "passthrough_repeat_pointer")
 
+        # Chain semantics: once any prior identical call folded, later repeats
+        # stay flagged. An anti-poison passthrough (saved=0) is an escape
+        # hatch, not a chain breaker -- it must not clear the flag.
         for i in range(1, len(rows)):
-            expected = 1 if folded(rows[i - 1]) else 0
+            expected = 1 if any(folded(r) for r in rows[:i]) else 0
             self.assertEqual(rows[i].get("rerun_after_fold", 0), expected,
-                             f"row {i + 1} after folded={folded(rows[i - 1])}")
+                             f"row {i + 1} after any prior folded={expected}")
         self.assertEqual(rows[0].get("rerun_after_fold", 0), 0)
         self.assertGreaterEqual(sum(r.get("rerun_after_fold", 0) for r in rows), 1)
 
@@ -112,7 +118,8 @@ class TestFoldRerunTelemetry(unittest.TestCase):
         self._drive("tel-c", args, 3)
         rows = [r for r in self._rows() if r.get("hook") == "tool"][-3:]
         flagged = sum(r.get("rerun_after_fold", 0) for r in rows)
-        self.assertLessEqual(flagged, 1)
+        # First row never flags; a live pointer chain may flag the rest.
+        self.assertLessEqual(flagged, max(0, len(rows) - 1))
 
     def test_usage_gain_reports_the_flag(self) -> None:
         """Surface the flag as a rerun line in `trimtok gain` output."""

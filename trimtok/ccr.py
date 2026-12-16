@@ -702,11 +702,87 @@ class FastCCRStore:
             if old_alias:
                 self._alias_mem.pop(old_alias, None)
 
-    def stats(self) -> dict[str, int]:
+    def probe(self, ref: str, *, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, Any]:
+        """Non-destructive status lookup; unlike get(), never deletes rows."""
+        if not ref:
+            return {"found": False, "expired": False, "age_seconds": None, "pinned": False}
+        target = _norm_ref(ref)
+        with self._lock:
+            now = time.time()
+            is_alias = target.startswith("#") and not _is_hex_digest(target.lstrip("#"))
+            sha: str | None
+            if is_alias:
+                sha = self._alias_mem.get(target)
+            else:
+                sha = target.lstrip("#").lower()
+            if self._writable and self._conn is not None:
+                try:
+                    cur = self._conn.cursor()
+                    if is_alias:
+                        row = cur.execute(
+                            "SELECT sha, alias, content, created_at, pinned FROM chunks WHERE alias=?",
+                            (target,),
+                        ).fetchone()
+                    elif not _is_hex_digest(sha or ""):
+                        return {"found": False, "expired": False, "age_seconds": None, "pinned": False}
+                    elif len(sha or "") < 64:
+                        row = cur.execute(
+                            "SELECT sha, alias, content, created_at, pinned FROM chunks WHERE sha >= ? AND sha < ? LIMIT 1",
+                            (sha or "", _hex_prefix_upper(sha or "")),
+                        ).fetchone()
+                    else:
+                        row = cur.execute(
+                            "SELECT sha, alias, content, created_at, pinned FROM chunks WHERE sha=?",
+                            (sha or "",),
+                        ).fetchone()
+                    if row:
+                        _sha, row_alias, blob, created_at, pinned = row[0], row[1], row[2], row[3], row[4]
+                        is_pinned = bool(pinned) if pinned is not None else False
+                        age = (now - float(created_at)) if created_at is not None else None
+                        expired = bool(
+                            ttl_hours > 0
+                            and not is_pinned
+                            and age is not None
+                            and age > (ttl_hours * 3600.0)
+                        )
+                        reason = "expired" if expired else ""
+                        if not expired:
+                            decomp = _decompress_payload(blob)
+                            if decomp is not None and _is_corrupt_text(decomp):
+                                reason = "corrupt"
+                        return {
+                            "found": True,
+                            "expired": expired,
+                            "age_seconds": age,
+                            "created_at": float(created_at) if created_at is not None else None,
+                            "pinned": is_pinned,
+                            "reason": reason,
+                            "alias": row_alias,
+                        }
+                except Exception:
+                    pass
+            if sha and sha in self._mem:
+                meta = self._mem_meta.get(sha)
+                if meta is not None:
+                    age = now - float(meta[0])
+                    expired = bool(ttl_hours > 0 and not meta[1] and age > (ttl_hours * 3600.0))
+                    return {
+                        "found": True,
+                        "expired": expired,
+                        "age_seconds": age,
+                        "created_at": float(meta[0]),
+                        "pinned": bool(meta[1]),
+                        "reason": "expired" if expired else "",
+                        "alias": self._sha_alias.get(sha),
+                    }
+            return {"found": False, "expired": False, "age_seconds": None, "pinned": False}
+
+    def stats(self, *, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, int]:
         """Total entries and bytes cached (payload + full-text index)."""
         count = 0
         payload_bytes = 0
         fts_bytes = 0
+        expired_count = 0
         with self._lock:
             if self._writable and self._conn is not None:
                 try:
@@ -714,6 +790,14 @@ class FastCCRStore:
                     row = cur.execute("SELECT COUNT(*), SUM(LENGTH(CAST(content AS BLOB))) FROM chunks").fetchone()
                     count = row[0] or 0
                     payload_bytes = row[1] or 0
+                    if ttl_hours > 0:
+                        expired_count = int(
+                            cur.execute(
+                                "SELECT COUNT(*) FROM chunks WHERE created_at < ? AND (pinned IS NULL OR pinned = 0)",
+                                (time.time() - (ttl_hours * 3600.0),),
+                            ).fetchone()[0]
+                            or 0
+                        )
                     # The FTS5 table keeps a plaintext copy for snippet(); it is
                     # part of the on-disk footprint and must be reported, not hidden.
                     try:
@@ -730,6 +814,7 @@ class FastCCRStore:
                 fts_bytes = 0
         return {
             "entries": count,
+            "expired_entries": expired_count,
             # `bytes` is the real footprint, so evict_to_size(x) and
             # stats()["bytes"] <= x mean the same thing.
             "bytes": payload_bytes + fts_bytes,
@@ -842,7 +927,7 @@ class FastCCRStore:
             except Exception:
                 pass
 
-    def ttl_hours(self, default: int = 24) -> int:
+    def ttl_hours(self, default: int = DEFAULT_TTL_HOURS) -> int:
         with self._lock:
             if self._writable and self._conn is not None:
                 try:
@@ -1025,8 +1110,8 @@ class FastCCRStore:
 def _file_put(
     content: str,
     base: Path,
-    max_entries: int = 1000,
-    max_bytes: int = 50 * 1024 * 1024,
+    max_entries: int = DEFAULT_MAX_ENTRIES,
+    max_bytes: int = DEFAULT_MAX_BYTES,
     ttl_hours: int = DEFAULT_TTL_HOURS,
 ) -> str:
     global _PUT_COUNT
@@ -1068,6 +1153,38 @@ def _file_put(
             except Exception:
                 pass
         return ""
+
+
+def _file_probe(digest: str, base: Path, *, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, Any]:
+    """Find the file for a digest without deleting it (expired files stay)."""
+    not_found: dict[str, Any] = {"found": False, "expired": False, "age_seconds": None, "pinned": False}
+    try:
+        clean = "".join(c for c in (digest or "") if c in "0123456789abcdef")[:16]
+        if not clean:
+            return not_found
+        direct = base / (clean + ".txt")
+        if direct.is_file():
+            match = direct
+        else:
+            matches = sorted(base.glob(clean + "*.txt"))
+            if len(matches) != 1:
+                return not_found
+            match = matches[0]
+        st = match.stat()
+        now = time.time()
+        age = now - st.st_mtime
+        expired = bool(ttl_hours > 0 and age > (ttl_hours * 3600.0))
+        return {
+            "found": True,
+            "expired": expired,
+            "age_seconds": age,
+            "created_at": st.st_mtime,
+            "pinned": False,
+            "reason": "expired" if expired else "",
+            "alias": None,
+        }
+    except Exception:
+        return not_found
 
 
 def _file_get(digest: str, base: Path, ttl_hours: int = DEFAULT_TTL_HOURS) -> str | None:
@@ -1137,21 +1254,23 @@ def _file_evict(base: Path, max_entries: int, max_bytes: int, ttl_hours: int) ->
 def _file_stats(base: Path, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, int]:
     try:
         if not base.exists():
-            return {"entries": 0, "bytes": 0}
+            return {"entries": 0, "expired_entries": 0, "bytes": 0}
         cutoff = time.time() - max(0, ttl_hours) * 3600
         files = []
+        expired = 0
         for p in base.glob("*.txt"):
             try:
                 st = p.stat()
                 if ttl_hours > 0 and st.st_mtime < cutoff:
+                    expired += 1
                     p.unlink(missing_ok=True)
                 else:
                     files.append((p, st))
             except Exception:
                 pass
-        return {"entries": len(files), "bytes": sum(st.st_size for _, st in files)}
+        return {"entries": len(files), "expired_entries": expired, "bytes": sum(st.st_size for _, st in files)}
     except Exception:
-        return {"entries": 0, "bytes": 0}
+        return {"entries": 0, "expired_entries": 0, "bytes": 0}
 
 
 def _file_purge(base: Path, before_seconds: float = 0) -> int:
@@ -1269,6 +1388,36 @@ def _get_from_dir(target: str, base: Path, *, ttl_hours: int) -> str | None:
     return _file_get(target, base, ttl_hours=ttl_hours)
 
 
+def _get_status_from_dir(target: str, base: Path, *, ttl_hours: int) -> dict[str, Any]:
+    if _is_alias_ref(_norm_ref(target)):
+        return _get_store(base).probe(target, ttl_hours=ttl_hours)
+    store_res = _get_store(base).probe(target, ttl_hours=ttl_hours)
+    if store_res.get("found"):
+        return store_res
+    return _file_probe(target, base, ttl_hours=ttl_hours)
+
+
+def get_status(ref: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> dict[str, Any]:
+    """Non-destructive status for a ref: found / expired / corrupt + age in seconds."""
+    not_found: dict[str, Any] = {"found": False, "expired": False, "age_seconds": None, "pinned": False}
+    try:
+        if not ref:
+            return not_found
+        target = ref.strip()
+        base = Path(dir) if dir else default_dir()
+        res = _get_status_from_dir(target, base, ttl_hours=ttl_hours)
+        if res.get("found"):
+            return res
+        if dir is None:
+            for fb in _fallback_dirs(base):
+                res = _get_status_from_dir(target, fb, ttl_hours=ttl_hours)
+                if res.get("found"):
+                    return res
+        return not_found
+    except Exception:
+        return not_found
+
+
 def get(ref: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> str | None:
     """Retrieve content by #c... alias or 12-char hex digest."""
     try:
@@ -1342,9 +1491,9 @@ def stats(*, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwar
     try:
         if dir is not None:
             return _file_stats(Path(dir), ttl_hours=ttl_hours)
-        return _get_store().stats()
+        return _get_store().stats(ttl_hours=ttl_hours)
     except Exception:
-        return {"entries": 0, "bytes": 0}
+        return {"entries": 0, "expired_entries": 0, "bytes": 0}
 
 
 

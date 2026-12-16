@@ -49,6 +49,7 @@ from .ccr import (
     DEFAULT_TTL_HOURS,
     default_dir,
     get as ccr_get,
+    get_status as ccr_get_status,
     purge as ccr_purge,
     put as ccr_put,
     stats as ccr_stats,
@@ -316,6 +317,8 @@ def _usage_tool(tool_name: Any, result: Any, stats: dict, ctx: Any, args: Any = 
             # A folded result the model answered by repeating the same call.
             entry["rerun_after_fold"] = 1
             entry["rerun_since_chars"] = int(stats.get("rerun_since_chars") or 0)
+        if stats.get("rerun_pointer"):
+            entry["rerun_pointer"] = 1
         if str(tool_name or "") == "terminal" and isinstance(args, dict):
             cmd = args.get("command") or args.get("cmd")
             if cmd:
@@ -581,15 +584,15 @@ def _intent_rank(content: str, intent: str, budget: int, args: dict, ctx: Any) -
         return _ok({"intent": intent, "matched_lines": head, "total_lines": total, "lines": body})
 
 
-_MIN_NET_GAIN_CHARS = 150
 
+def _rerun_pointer(raw: str, digest: str) -> str:
+    """Short pointer for a verbatim rerun of an already-folded result.
 
-def _net_gain_floor() -> int:
-    """Below this saving, a header costs more than the fold (measured: 249/438 rows)."""
-    try:
-        return max(0, int(os.environ.get("TRIMTOK_MIN_NET_GAIN", _MIN_NET_GAIN_CHARS)))
-    except (TypeError, ValueError):
-        return _MIN_NET_GAIN_CHARS
+    The original is already in CCR (written by _finalize on the first fold),
+    so retrieve(hash="#<digest>") resolves this pointer back to the full body.
+    """
+    ref = "#" + digest.lstrip("#")
+    return f'[tt:rerun {ref} ({len(raw)} chars) — retrieve(hash="{ref}")]'
 
 
 def _finalize(
@@ -601,11 +604,14 @@ def _finalize(
 ) -> str | None:
     if stats.get("gate") != "ok":
         return None
+    # Preserve the shipped ref: stats["digest"] is a 12-hex content hash for
+    # some lanes, not the CCR ref embedded in the compressed text.
+    stats["ccr_ref"] = ""
     if not stats.get("lossless_tier0"):
+        # Derived compare (was a flat 150-char floor): ship verbatim when the
+        # fold did not actually shrink the payload or saved nothing usable.
         saved = int(stats.get("saved_chars") or 0)
-        floor = _net_gain_floor()
-        if 0 < saved < floor:
-            # Ship verbatim: below the floor the header costs more than it saves.
+        if saved <= 0:
             before = int(stats.get("before_chars") or len(raw) or 0)
             stats.update(
                 gate="reverted_gate",
@@ -631,6 +637,7 @@ def _finalize(
     if stored is None:
         return None
     new_text, digest = stored
+    stats["ccr_ref"] = str(digest or "")
     if _REGISTERED_ENGINE is not None and digest:
         try:
             _REGISTERED_ENGINE._record_session_ref(digest)
@@ -886,11 +893,18 @@ def _on_tool_result(
                 # is asking again, so that fold cost a turn and bought nothing.
                 stats["rerun_after_fold"] = 1
                 stats["rerun_since_chars"] = int(_prev_saved or 0)
-            if stats.get("gate") == "ok" and stats.get("saved_chars"):
+            if stats.get("rerun_after_fold") and stats.get("gate") == "ok" and stats.get("saved_chars"):
+                # Still a rerun: keep the prior fold memory (don't refresh saved).
+                _FOLDED_CALLS.move_to_end(_key)
+            elif stats.get("gate") == "ok" and stats.get("saved_chars"):
                 _FOLDED_CALLS[_key] = int(stats.get("saved_chars") or 0)
                 _FOLDED_CALLS.move_to_end(_key)
                 while len(_FOLDED_CALLS) > _MAX_FOLDED_CALLS:
                     _FOLDED_CALLS.popitem(last=False)
+            elif _prev_saved is not None:
+                # A failed/reverted rerun must not forget the prior fold: keep
+                # the entry so the *next* identical call still flags rerun.
+                _FOLDED_CALLS.move_to_end(_key)
             else:
                 _FOLDED_CALLS.pop(_key, None)
     except Exception:
@@ -901,8 +915,15 @@ def _on_tool_result(
     })
     if stats.get("gate") == "ok" and out is None:
         stats = _storage_failure_stats(stats, result)
+    # B2b rerun pointer: the model repeated the exact call after a fold.
+    # Ship a short CCR pointer instead of re-folding / re-shipping the body.
+    if out is not None and stats.get("rerun_after_fold") and stats.get("ccr_ref"):
+        _ptr = _rerun_pointer(result, str(stats["ccr_ref"]))
+        if len(_ptr) < len(out):
+            out = _ptr
+            stats["rerun_pointer"] = 1
     _usage_tool(tool_name, result, stats, ctx, args=effective_args)
-    if out is not None or stats.get("gate") == "passthrough_reference":
+    if (out is not None and stats.get("gate") == "ok") or stats.get("gate") == "passthrough_reference":
         # note_turn even for a verbatim read: expire_old_turns ages the file
         # cache by turn, and a read that is never noted never expires.
         note_turn(result, str(stats.get("digest", "")), session_id=sid, turn_id=turn)
@@ -1193,10 +1214,22 @@ def _handle_retrieve(args: dict, **kw: Any) -> str:
         return _retrieve_by_query(args, query, ttl_hours)
     if not ref:
         return _err("hash or query is required (e.g. '#c1' or search query)")
+    # Probe before get(): get() deletes expired rows on read, which would
+    # erase the age the error message needs to report.
+    status = ccr_get_status(ref, ttl_hours=ttl_hours)
+    if status.get("expired"):
+        _usage_retrieve(args, hit=False, ctx=ctx)
+        age_h = (status.get("age_seconds") or 0) / 3600.0
+        return _err(
+            f"Expired ({age_h:.1f}h old, TTL {ttl_hours}h). Re-run the original command instead."
+        )
+    if status.get("reason") == "corrupt":
+        _usage_retrieve(args, hit=False, ctx=ctx)
+        return _err("Stored payload is corrupt. Re-run the original command instead.")
     content = ccr_get(ref, ttl_hours=ttl_hours)
     if content is None:
         _usage_retrieve(args, hit=False, ctx=ctx)
-        return _err("Not found or expired (TTL passed). Re-run the original command instead.")
+        return _err("Not found. Re-run the original command instead.")
 
     intent = str((args or {}).get("intent") or "").strip()
     intent_budget = _safe_int((args or {}).get("intent_budget"), 400)

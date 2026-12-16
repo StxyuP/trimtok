@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any, Iterator
 
 try:
-    from .ccr import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES
+    from .ccr import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, DEFAULT_TTL_HOURS
 except ImportError:  # standalone import path used by the CLI
-    from ccr import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES  # type: ignore
+    from ccr import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, DEFAULT_TTL_HOURS  # type: ignore
 
 _LOGGER = logging.getLogger("trimtok.report")
 
@@ -478,7 +478,7 @@ def run_doctor(
     *,
     max_entries: int = DEFAULT_MAX_ENTRIES,
     max_bytes: int = DEFAULT_MAX_BYTES,
-    ttl_hours: int = 24,
+    ttl_hours: int = DEFAULT_TTL_HOURS,
 ) -> dict[str, Any]:
     """Standalone diagnostics returning the unified Trinity doctor envelope."""
     import sqlite3

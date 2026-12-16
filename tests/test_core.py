@@ -124,7 +124,7 @@ class TestCoreSuite(unittest.TestCase):
             try:
                 expiry_stats = ccr_stats(dir=expiry_d, ttl_hours=1)
                 expiry_ok = (
-                    expiry_stats == {"entries": 1, "bytes": len("fresh entry")}
+                    expiry_stats == {"entries": 1, "expired_entries": 1, "bytes": len("fresh entry")}
                     and not expired_path.exists()
                     and (expiry_d / (fresh_hash + ".txt")).exists()
                 )
@@ -358,7 +358,9 @@ class TestCoreSuite(unittest.TestCase):
                 self.assertTrue(all("reason" in r for r in hook_tool), 'usage-tool-carries-reason-key')
                 # read_file verbatim band must name its reason and its own shape, or it
                 # hides ~15% of all tokens at 0% saving inside shape="mixed".
-                _rf_src = "\n".join(f"{i}|def f{i}(): pass" for i in range(1, 600))
+                # Keep this probe sub-12k: A2 outline only fires at/above the
+                # 12,000-char cold-read threshold, so this stays verbatim.
+                _rf_src = "\n".join(f"{i}|def f{i}(): pass" for i in range(1, 450))
                 _rf_out, _rf_stats = plugin_mod.compress_tool_result(
                     "read_file", _rf_src, args={"path": "big.py", "offset": 1, "limit": 2000},
                     session_id="usage-reason",

@@ -2,6 +2,17 @@
 
 All notable changes to trimtok are documented here.
 
+## [5.14.0] - 2026-12-16
+
+### Added
+- **A2 cold-read outline gate.** A cold full `read_file` at/above the 12,000-char legacy threshold whose skeletonization cannot shrink it (`skeleton_no_gain`) now ships `[tt:file_outline #ref …]` + structural outline instead of the full body. The ref resolves back to the exact payload via `trimtok_retrieve`. Sub-12k reads, targeted slices, JSON lanes, and mid-band helpers keep their historical verbatim/skeleton contracts — the outline gate never pre-empts them.
+
+### Changed
+- **`dedup.py` read-file lane extracted to `trimtok/dedup_file_lane.py` (split C).** The 740–1365-line read-file block (constants, helpers, `_handle_read_file_v42`) moved verbatim; `dedup.py` re-exports every public name for compatibility. No behavior change beyond A2 above. The session store (`_SEEN_LOCK`/`_seen`) and corpus index (`hygiene`/`remember`) stay in `dedup.py`; the lane imports them lazily to avoid a cycle.
+
+### Fixed
+- **JSON minify lane restored after split C.** `minify_json` was dropped from the lane's imports, silently disabling `file_json_min`. It is now imported lazily from `dedup`; TOON/envelope/minify precedence is unchanged.
+
 ## [Unreleased]
 
 ### Removed

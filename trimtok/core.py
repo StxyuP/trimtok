@@ -22,7 +22,7 @@ except Exception:
 
 # trimtok is git-clone only: the version lives here in core.py, no package
 # metadata to keep in sync.
-VERSION = "5.13.0"
+VERSION = "5.14.0"
 
 # Dead-Range incompressibility cache: skip heavy transforms on repeated reverts
 _DEAD_RANGES: OrderedDict[str, dict] = OrderedDict()
@@ -742,7 +742,10 @@ def compress_terminal(
             cand_body.append(rec_note)
             cand_body.extend(recovered_lines)
             cand_output = "\n".join(head + cand_body) if head else "\n".join(cand_body)
-            tokens_before, cand_tok = tok_pair(output, cand_output)
+            if len(cand_output) >= len(output):
+                tokens_before, cand_tok = len(output) // 4, len(output) // 4
+            else:
+                tokens_before, cand_tok = tok_pair(output, cand_output)
             if len(cand_output) < len(output) and cand_tok < tokens_before:
                 body_lines = cand_body
                 new_output = cand_output
@@ -755,11 +758,19 @@ def compress_terminal(
                                               errors_hidden=unrecovered_faults)
                 body_lines = list(windowed)
                 new_output = "\n".join(head + body_lines) if head else "\n".join(body_lines)
-                tokens_before, tokens_after = tok_pair(output, new_output)
+                # Char prefilter: a non-shorter candidate cannot win the token
+                # gate either -- skip the near-equal tok_pair pass.
+                if len(new_output) < len(output):
+                    tokens_before, tokens_after = tok_pair(output, new_output)
+                else:
+                    tokens_before, tokens_after = len(output) // 4, len(new_output) // 4
         else:
             body_lines = list(windowed)
             new_output = "\n".join(head + body_lines) if head else "\n".join(body_lines)
-            tokens_before, tokens_after = tok_pair(output, new_output)
+            if len(new_output) < len(output):
+                tokens_before, tokens_after = tok_pair(output, new_output)
+            else:
+                tokens_before, tokens_after = len(output) // 4, len(new_output) // 4
         if len(new_output) >= len(output) or tokens_after >= tokens_before:
             # Rescue: nano header, then lossless strip, before giving up.
             if omitted_total > 0:
@@ -774,7 +785,10 @@ def compress_terminal(
                         tokens_before = _ntb
             if len(new_output) >= len(output) or tokens_after >= tokens_before:
                 clean_only = strip_ansi(output).rstrip()
-                _ctb, clean_tok = tok_pair(output, clean_only)
+                if len(clean_only) < len(output):
+                    _ctb, clean_tok = tok_pair(output, clean_only)
+                else:
+                    _ctb, clean_tok = len(output) // 4, len(output) // 4
                 if len(clean_only) + 12 <= len(output) and clean_tok < _ctb:
                     return clean_only, {
                         "gate": "ok", "kind": kind, "lossless_tier0": True,
@@ -790,7 +804,10 @@ def compress_terminal(
                     stubbed = _blob_stub(output)
                     if stubbed:
                         stub, ref = stubbed
-                        _stb, stub_tok = tok_pair(output, stub)
+                        if len(stub) < len(output):
+                            _stb, stub_tok = tok_pair(output, stub)
+                        else:
+                            _stb, stub_tok = len(output) // 4, len(output) // 4
                         if len(stub) + 40 <= len(output) and stub_tok < _stb:
                             return stub, {
                                 "gate": "ok", "kind": "pointer_large", "digest": ref,

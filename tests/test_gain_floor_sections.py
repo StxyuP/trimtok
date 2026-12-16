@@ -1,6 +1,7 @@
 """Guards added after the 27 Nov - 1 Dec production telemetry review.
 
-- net-gain floor: a fold that saves <150 chars ships the original untouched
+- derived gain compare: a fold that saves nothing usable ships the original untouched;
+  a real (if small) saving ships the fold instead of a flat floor verdict
 - prose keep floor: a skeleton that keeps <25% of a doc is not a summary
 - sectioned fold: mixed `=== a ===` output folds per section, faults preserved
 - TOON legend: full once per session, compact after
@@ -25,9 +26,19 @@ from trimtok.dedup import _toon_legend
 from trimtok.signals import LEGEND_TOON
 
 
-def test_small_gain_ships_original():
+def test_small_gain_ships_fold(monkeypatch):
+    # Derived compare (was a flat 150-char floor): a real saving ships the fold.
+    monkeypatch.setenv("TRIMTOK_DATA_DIR", _OWN_TMP_DIR or os.environ["TRIMTOK_DATA_DIR"])
     stats = {"gate": "ok", "saved_chars": 40, "before_chars": 1000, "after_chars": 960}
-    assert _finalize("x" * 1000, "x" * 960, stats, None, {}) is None
+    out = _finalize("x" * 1000, "x" * 960, stats, None, {})
+    assert out is not None and len(out) < 1000
+    assert stats["gate"] == "ok"
+
+
+def test_no_gain_ships_original():
+    # saved_chars == 0: nothing was actually saved, ship verbatim.
+    stats = {"gate": "ok", "saved_chars": 0, "before_chars": 1000, "after_chars": 1000}
+    assert _finalize("x" * 1000, "x" * 1000, stats, None, {}) is None
     assert stats["gate"] == "reverted_gate" and stats["reason"] == "no_gain"
     assert stats["after_chars"] == 1000
 
@@ -40,7 +51,7 @@ def test_big_gain_still_ships(monkeypatch):
     assert stats["gate"] == "ok"
 
 
-def test_lossless_tier0_skips_floor():
+def test_lossless_tier0_skips_gain_compare():
     stats = {"gate": "ok", "lossless_tier0": True, "saved_chars": 5,
              "before_chars": 900, "after_chars": 895}
     assert _finalize("z" * 900, "z" * 895, stats, None, {}) is not None

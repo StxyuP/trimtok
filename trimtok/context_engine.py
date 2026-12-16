@@ -24,8 +24,10 @@ import time
 from typing import Any, Optional
 
 try:
+    from .ccr import DEFAULT_MAX_ENTRIES as _DEFAULT_MAX_ENTRIES
     from .ccr import DEFAULT_TTL_HOURS as _DEFAULT_TTL_HOURS
 except ImportError:  # flat layout (tests import modules directly)
+    from ccr import DEFAULT_MAX_ENTRIES as _DEFAULT_MAX_ENTRIES  # type: ignore
     from ccr import DEFAULT_TTL_HOURS as _DEFAULT_TTL_HOURS  # type: ignore
 
 logger = logging.getLogger("trimtok.context_engine")
@@ -214,7 +216,7 @@ def _load_is_important():
 def _put_ccr(
     text: str,
     *,
-    max_entries: int = 1000,
+    max_entries: int = _DEFAULT_MAX_ENTRIES,
     max_bytes: int = 52_428_800,
     ttl_hours: int = _DEFAULT_TTL_HOURS,
 ) -> str:
@@ -345,7 +347,7 @@ class TrimtokContextEngine(ContextEngine):
         tail_budget_ratio: float = 0.25,
         enable_auto_recall: bool = True,
         policy_enabled: bool = True,
-        ccr_max_entries: int = 1000,
+        ccr_max_entries: int = _DEFAULT_MAX_ENTRIES,
         ccr_max_bytes: int = 52_428_800,
         ccr_ttl_hours: int = _DEFAULT_TTL_HOURS,
         emergency_single_ratio: float = 0.05,

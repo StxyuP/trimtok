@@ -110,6 +110,16 @@ def tok_pair(orig: str, cand: str) -> tuple[int, int]:
     return estimate_tokens(orig), estimate_tokens(cand)
 
 
+def tok_pair_prechecked(orig_len: int, cand_len: int) -> bool:
+    """True when tok_pair(cand) would skip BPE anyway (char ratio decides).
+
+    Lets callers skip the near-equal estimate entirely for a clear loss
+    (cand_len >= orig_len): BPE cannot overcome a non-shorter candidate here,
+    so the gate outcome is already known without the pass.
+    """
+    return cand_len < orig_len * 0.9
+
+
 # ---------------------------------------------------------------------------
 # 2. Polarity & Error Detection
 # ---------------------------------------------------------------------------
