@@ -6,6 +6,9 @@ static EXEMPT_RE: OnceLock<Regex> = OnceLock::new();
 static VALUE_LINE_RE: OnceLock<Regex> = OnceLock::new();
 static SLOT_NODIGIT_RE: OnceLock<Regex> = OnceLock::new();
 static DIGIT_RUN_RE: OnceLock<Regex> = OnceLock::new();
+static TS_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
+static PID_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
+static SESSION_ID_RE: OnceLock<Regex> = OnceLock::new();
 
 fn exempt_re() -> &'static Regex {
     // Rust regex has no look-around. Python (?<!\d):\d{2,5}\b -> (?:^|[^\d]):\d{2,5}\b
@@ -40,6 +43,88 @@ fn slot_nodigit_re() -> &'static Regex {
 
 fn digit_run_re() -> &'static Regex {
     DIGIT_RUN_RE.get_or_init(|| Regex::new(r"\d+").expect("DIGIT_RUN_RE must compile"))
+}
+
+fn ts_prefix_re() -> &'static Regex {
+    // core._TS_PREFIX_RE — anchored prefix only, no lookaround.
+    TS_PREFIX_RE.get_or_init(|| {
+        Regex::new(r"^\[?\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*")
+            .expect("TS_PREFIX_RE must compile")
+    })
+}
+
+fn pid_prefix_re() -> &'static Regex {
+    // core._PID_PREFIX_RE — anchored prefix only, no lookaround.
+    PID_PREFIX_RE.get_or_init(|| {
+        Regex::new(r"(?i)^(?:\[\d+\]\s*|pid[=:]\s*\d+\s*)").expect("PID_PREFIX_RE must compile")
+    })
+}
+
+fn session_id_re() -> &'static Regex {
+    // core._SESSION_ID_RE — case-insensitive bracket replace.
+    SESSION_ID_RE.get_or_init(|| {
+        Regex::new(r"(?i)\[local-[0-9a-f]{16,}\]").expect("SESSION_ID_RE must compile")
+    })
+}
+
+/// Faithful port of core._normalize_line (strip ts/pid prefix, then trim).
+/// Python str.strip() trims Unicode whitespace; Rust trim trims
+/// char::is_whitespace, equivalent for the log lines this serves.
+fn normalize_line(line: &str) -> String {
+    let after_ts = ts_prefix_re().replacen(line, 1, "");
+    let after_pid = pid_prefix_re().replacen(&after_ts, 1, "");
+    after_pid.trim().to_string()
+}
+
+/// Faithful port of core._fault_sig (normalize, session-id replace, len>=20).
+/// Python len() counts code points; Rust .len() counts bytes — Thai text
+/// (3 bytes/char) would falsely pass the gate, so count chars explicitly.
+fn fault_sig(line: &str) -> String {
+    let norm = normalize_line(line);
+    let key = session_id_re().replace_all(&norm, "[SESSION]");
+    if key.chars().count() >= 20 {
+        key.into_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// Levenshtein distance over Unicode scalar values (RapidFuzz operates on
+/// Unicode code points too). Classic DP with two rolling rows.
+fn levenshtein(a: &[char], b: &[char]) -> usize {
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    if a.len() < b.len() {
+        return levenshtein(b, a);
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur: Vec<usize> = vec![0; b.len() + 1];
+    for i in 1..=a.len() {
+        cur[0] = i;
+        for j in 1..=b.len() {
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// RapidFuzz Levenshtein.normalized_similarity: 1 - dist/max(len(a),len(b)).
+/// Returns f64; callers only compare against the 0.85 fold threshold.
+fn lev_normalized_similarity(a: &str, b: &str) -> f64 {
+    let av: Vec<char> = a.chars().collect();
+    let bv: Vec<char> = b.chars().collect();
+    let m = av.len().max(bv.len());
+    if m == 0 {
+        return 1.0;
+    }
+    let d = levenshtein(&av, &bv);
+    1.0 - (d as f64) / (m as f64)
 }
 
 /// Faithful port of signals.is_exempt: TRIMTOK_KEEP prefix OR exempt regex.
@@ -170,6 +255,37 @@ fn template_scan_batch2(
     (exempt, value, slots)
 }
 
+/// Port of core._normalize_line for a whole payload (t12). One FFI crossing.
+#[pyfunction]
+fn normalize_batch(lines: Vec<String>) -> Vec<String> {
+    lines.iter().map(|l| normalize_line(l)).collect()
+}
+
+/// Port of core._fault_sig for a whole payload (t12). One FFI crossing.
+#[pyfunction]
+fn fault_sig_batch(lines: Vec<String>) -> Vec<String> {
+    lines.iter().map(|l| fault_sig(l)).collect()
+}
+
+/// RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12).
+/// pairs: Vec<(usize, usize)> index pairs into `strings`. Verdicts only:
+/// callers compare against the 0.85 fold threshold, so returning the raw
+/// ratio rounded to f64 is enough — difflib remains the no-Rust path.
+#[pyfunction]
+fn fuzzy_batch(strings: Vec<String>, pairs: Vec<(usize, usize)>) -> Vec<f64> {
+    let n = strings.len();
+    pairs
+        .iter()
+        .map(|&(a, b)| {
+            if a >= n || b >= n {
+                0.0
+            } else {
+                lev_normalized_similarity(&strings[a], &strings[b])
+            }
+        })
+        .collect()
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -179,5 +295,8 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(slot_sub_batch, m)?)?;
     m.add_function(wrap_pyfunction!(template_scan_batch, m)?)?;
     m.add_function(wrap_pyfunction!(template_scan_batch2, m)?)?;
+    m.add_function(wrap_pyfunction!(normalize_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(fuzzy_batch, m)?)?;
     Ok(())
 }

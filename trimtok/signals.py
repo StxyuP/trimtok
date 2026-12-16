@@ -93,6 +93,21 @@ def _scan_batch2(
     )
 
 
+def _normalize_batch(lines: list[str]) -> list[str]:
+    """Port of core._normalize_line (t12): strip ts/pid prefixes, then trim."""
+    return _FAST.normalize_batch(_surrogate_safe(lines))
+
+
+def _fault_sig_batch(lines: list[str]) -> list[str]:
+    """Port of core._fault_sig (t12): normalize + session-id replace, len gate."""
+    return _FAST.fault_sig_batch(_surrogate_safe(lines))
+
+
+def _fuzzy_batch(strings: list[str], pairs: list[tuple[int, int]]) -> list[float]:
+    """RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12)."""
+    return _FAST.fuzzy_batch(_surrogate_safe(strings), pairs)
+
+
 # ---------------------------------------------------------------------------
 # 1. BPE Token Estimator & Fast JSON
 # ---------------------------------------------------------------------------

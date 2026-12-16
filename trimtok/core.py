@@ -52,6 +52,9 @@ try:
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
         _scan_batch2,
+        _normalize_batch,
+        _fault_sig_batch,
+        _fuzzy_batch,
         Deadline,
         fast_json_loads,
         is_exempt,
@@ -71,6 +74,9 @@ except (ImportError, ValueError):
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
         _scan_batch2,
+        _normalize_batch,
+        _fault_sig_batch,
+        _fuzzy_batch,
         Deadline,
         fast_json_loads,
         is_exempt,
@@ -93,10 +99,6 @@ except Exception:
         def try_command_filter(c, o):  # type: ignore
             return None
 
-_TS_PREFIX_RE = re.compile(
-    r"^\[?\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*"
-)
-_PID_PREFIX_RE = re.compile(r"^\[\d+\]\s*|^pid[=:]\s*\d+\s*", re.I)
 _PROGRESS_RE = re.compile(
     r"^\s*(?:[⠁⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒]|[-/\\|]\s*(?:$|\d+%)|(?:\d{1,3}%|\[\s*\d+/\d+\]))"
 )
@@ -110,11 +112,13 @@ _HEAD_KEEP = 2
 _TAIL_KEEP = 2
 
 
+# Prefix-strip patterns now live in the Rust extension (t12): _normalize_line
+# delegates to signals._normalize_batch. The single-line entry stays for
+# tests and non-batch callers: the fold loops precompute whole-payload
+# batches via _normalize_batch instead of paying one FFI call per line.
 @lru_cache(maxsize=8192)
 def _normalize_line(line: str) -> str:
-    line = _TS_PREFIX_RE.sub("", line)
-    line = _PID_PREFIX_RE.sub("", line)
-    return line.strip()
+    return _normalize_batch([line])[0]
 
 
 @lru_cache(maxsize=8192)
@@ -147,16 +151,25 @@ def _fold_templates(
             deadline.check()
         cand_idx: list[int] = []
         raw_lines: list[str] = []
-        norms: list[str] = []
         for offset, (line, important) in enumerate(flagged[start : start + 512]):
             if important:
                 continue
-            norm = _normalize_line(line)
-            if len(norm) < 20:
-                continue
             cand_idx.append(start + offset)
             raw_lines.append(line)
-            norms.append(norm)
+        if not cand_idx:
+            continue
+        # One normalize batch per 512-line chunk (Rust) instead of per-line
+        # calls; the <20-char gate is applied after, identically for both
+        # the batch and patch-honouring paths below.
+        norms = (
+            _normalize_batch(raw_lines)
+            if use_batch
+            else [_normalize_line(x) for x in raw_lines]
+        )
+        keep = [k for k, nm in enumerate(norms) if len(nm) >= 20]
+        raw_lines = [raw_lines[k] for k in keep]
+        cand_idx = [cand_idx[k] for k in keep]
+        norms = [norms[k] for k in keep]
         if not cand_idx:
             continue
         if use_batch:
@@ -196,17 +209,15 @@ def _fold_templates(
     return out, hidden, len(big)
 
 
-_SESSION_ID_RE = re.compile(r"\[local-[0-9a-f]{16,}\]", re.I)
-
-
+# _fault_sig delegates to the Rust batch port (t12); the Python
+# _SESSION_ID_RE pattern was deleted with the other prefix regexes.
 @lru_cache(maxsize=8192)
 def _fault_sig(line: str) -> str:
     """Fault-line identity, ignoring only timestamps and session ids.
 
     Digits stay in: stripping them merged `attempt 2/3` with `attempt 3/3`.
     """
-    key = _SESSION_ID_RE.sub("[SESSION]", _normalize_line(line))
-    return key if len(key) >= 20 else ""
+    return _fault_sig_batch([line])[0]
 
 
 def _fold_fault_sigs(
@@ -220,14 +231,22 @@ def _fold_fault_sigs(
     copy. First and last stay inline, the middle becomes `[template xN]`.
     """
     groups: dict[str, list[int]] = {}
+    # One Rust batch for the whole payload (t12) instead of a per-line
+    # _fault_sig call; the important/blank gates stay in Python exactly as
+    # before, and deadline is still probed every 512 lines.
+    cand_idx: list[int] = []
+    cand_lines: list[str] = []
     for idx, (line, important) in enumerate(flagged):
         if deadline is not None and (idx & 511) == 0:
             deadline.check()
         if not important or not line.strip():
             continue
-        key = _fault_sig(line)
-        if key:
-            groups.setdefault(key, []).append(idx)
+        cand_idx.append(idx)
+        cand_lines.append(line)
+    if cand_lines:
+        for idx, key in zip(cand_idx, _fault_sig_batch(cand_lines)):
+            if key:
+                groups.setdefault(key, []).append(idx)
     big = {k: v for k, v in groups.items() if len(v) >= min_group}
     if not big:
         return flagged, 0
@@ -281,10 +300,25 @@ def _fold_repeats(
     deadline: Any | None = None,
 ) -> tuple[list[tuple[str, bool]], int]:
     """Fold adjacent normalized-duplicate runs. Returns ((line, important), hidden)."""
+    n = len(flagged)
+    # Batch path unless a test patches trimtok.core.is_exempt; then honour the
+    # patched callable per line (identity check against the signals import),
+    # exactly like _fold_templates. The Rust batch precomputes normalized
+    # lines in one FFI crossing; fuzzy verdicts are precomputed ONLY for
+    # adjacent pairs (k, k+1) plus, per run-scan window, for the anchor
+    # pairs the scan actually reaches — never all-pairs (1.28M pairs on a
+    # 2000-line corpus = 31s). The run-scan loop stays in Python because
+    # its break conditions (important/exempt/short-norm gates) are
+    # order-dependent against that very precomputation.
+    use_batch = is_exempt is _signals_is_exempt
+    _norms_all: list[str] | None = None
+    if use_batch and n:
+        if deadline is not None:
+            deadline.check()
+        _norms_all = _normalize_batch([ln for ln, _ in flagged])
     out: list[tuple[str, bool]] = []
     hidden = 0
     i = 0
-    n = len(flagged)
     _exempt_cache: dict[str, bool] = {}
     while i < n:
         if deadline is not None and (i & 511) == 0:
@@ -302,7 +336,7 @@ def _fold_repeats(
             out.append((line, important))
             i += 1
             continue
-        norm = _normalize_line(line)
+        norm = _norms_all[i] if _norms_all is not None else _normalize_line(line)
         j = i + 1
         # Fuzzy template match (>=0.85) on short lines only: O(n^2) guard.
         _short_norm = len(norm) < 200
@@ -317,14 +351,24 @@ def _fold_repeats(
                 _exempt_cache[_other] = _oex
             if _oex:
                 break
-            other_norm = _normalize_line(_other)
+            other_norm = (
+                _norms_all[j] if _norms_all is not None else _normalize_line(_other)
+            )
             if other_norm == norm:
                 j += 1
                 continue
             if not _short_norm or len(other_norm) >= 200:
                 break
             if _do_fuzzy:
-                sim = _Levenshtein.normalized_similarity(norm, other_norm)
+                if _norms_all is not None:
+                    # One Rust verdict for this anchor pair (i, j). Send
+                    # only the two strings: passing the whole 2000-line
+                    # list per call costs 0.44ms (surrogate scan + FFI
+                    # copy) and multiplied by ~2000 calls is the measured
+                    # 880ms regression; two strings cost 0.01ms.
+                    sim = _fuzzy_batch([norm, other_norm], [(0, 1)])[0]
+                else:
+                    sim = _Levenshtein.normalized_similarity(norm, other_norm)
             else:
                 import difflib
                 sim = difflib.SequenceMatcher(None, norm, other_norm).ratio()
