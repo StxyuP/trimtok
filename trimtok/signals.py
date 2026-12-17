@@ -55,7 +55,6 @@ def _load_fast() -> Any:
 
 
 _FAST = _load_fast()
-template_scan_batch = _FAST.template_scan_batch
 
 
 def _surrogate_safe(lines: list[str]) -> list[str]:
@@ -68,12 +67,6 @@ def _surrogate_safe(lines: list[str]) -> list[str]:
         except UnicodeEncodeError:
             safe.append(_l.encode("utf-8", "replace").decode("utf-8"))
     return safe
-
-
-def _scan_batch(lines: list[str]) -> tuple[list[bool], list[bool], list[str]]:
-    """One FFI crossing: (exempt, value_line, slot_sub) per line, surrogate-safe."""
-    safe = _surrogate_safe(lines)
-    return _FAST.template_scan_batch(safe)
 
 
 def _scan_batch2(
@@ -524,8 +517,8 @@ def is_exempt(line: str) -> bool:
     """True when a line carries a volatile slot value or TRIMTOK_KEEP marker.
 
     Thin wrapper over the Rust trimtok_fast.is_exempt (single-line path used
-    outside fold loops; fold loops use _scan_batch). Never raises: lone
-    surrogates are replaced before the FFI crossing.
+    outside fold loops). Never raises: lone surrogates are replaced before the
+    FFI crossing.
     """
     try:
         if not line:

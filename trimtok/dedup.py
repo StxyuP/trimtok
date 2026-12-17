@@ -24,7 +24,6 @@ try:
         fast_json_loads,
         headtail_head,
         is_exempt,
-        is_exempt as _signals_is_exempt,
         is_important,
         masked,
         seen_line,
@@ -51,7 +50,6 @@ except ImportError:
         fast_json_loads,
         headtail_head,
         is_exempt,
-        is_exempt as _signals_is_exempt,
         is_important,
         masked,
         seen_line,
@@ -65,8 +63,6 @@ except ImportError:
     from toon_codec import fold_json_to_toon
     from ccr import put as _ccr_put
     import lanes  # type: ignore
-
-_WEB_TOOLS = lanes.WEB_TOOLS
 
 # --- read-file lane (split C): implementation lives in dedup_file_lane.py ---
 from .dedup_file_lane import (  # noqa: E402,F401
@@ -410,28 +406,11 @@ def _fold_intra_repeats(text: str, deadline: Any | None = None) -> tuple[str, in
 _MAX_TEMPLATE_LINE = 4096
 
 
-def _intra_template_key(line: str) -> str:
-    norm = line.strip()
-    if len(norm) < 20:
-        return ""
-    # Distinct port/config values must not collapse into one template key.
-    _exempt, is_value, keys = _scan_batch2([line or ""], [norm])
-    if is_value[0]:
-        return ""
-    key = keys[0]
-    if len(key) < 20:
-        return ""
-    if "{}" not in key:
-        return ""
-    return key
-
-
 def _fold_intra_templates(
     text: str, owner: str | None = None, deadline: Any | None = None
 ) -> tuple[str, int]:
     lines = text.split("\n")
     groups: dict[str, list[int]] = {}
-    use_batch = is_exempt is _signals_is_exempt
     for start in range(0, len(lines), 512):
         if deadline is not None:
             deadline.check()
@@ -456,21 +435,13 @@ def _fold_intra_templates(
             norms.append(norm)
         if not cand_idx:
             continue
-        if use_batch:
-            exempts, values, keys = _scan_batch2(raw_lines, norms)
-            for j, idx in enumerate(cand_idx):
-                if exempts[j] or values[j]:
-                    continue
-                key = keys[j]
-                if len(key) >= 20 and "{}" in key:
-                    groups.setdefault(key, []).append(idx)
-        else:
-            for j, idx in enumerate(cand_idx):
-                if is_exempt(raw_lines[j]):
-                    continue
-                key = _intra_template_key(raw_lines[j])
-                if key:
-                    groups.setdefault(key, []).append(idx)
+        exempts, values, keys = _scan_batch2(raw_lines, norms)
+        for j, idx in enumerate(cand_idx):
+            if exempts[j] or values[j]:
+                continue
+            key = keys[j]
+            if len(key) >= 20 and "{}" in key:
+                groups.setdefault(key, []).append(idx)
     big = {k: v for k, v in groups.items() if len(v) >= 3}
     if not big:
         return text, 0

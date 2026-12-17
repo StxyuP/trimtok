@@ -11,14 +11,6 @@ from collections import OrderedDict
 from functools import lru_cache
 from typing import Any
 
-# rapidfuzz is a declared dependency; difflib fallback.
-try:
-    from rapidfuzz.distance import Levenshtein as _Levenshtein
-    _FUZZY_AVAILABLE = True
-except Exception:
-    _Levenshtein = None
-    _FUZZY_AVAILABLE = False
-
 
 # trimtok is git-clone only: the version lives here in core.py, no package
 # metadata to keep in sync.
@@ -58,9 +50,7 @@ try:
         Deadline,
         fast_json_loads,
         is_exempt,
-        is_exempt as _signals_is_exempt,
         is_important,
-        is_important as _signals_is_important,
         _fault_batch,
         strip_ansi,
         adaptive_terminal_head,
@@ -82,9 +72,7 @@ except (ImportError, ValueError):
         Deadline,
         fast_json_loads,
         is_exempt,
-        is_exempt as _signals_is_exempt,
         is_important,
-        is_important as _signals_is_important,
         _fault_batch,
         strip_ansi,
         adaptive_terminal_head,
@@ -125,31 +113,12 @@ def _normalize_line(line: str) -> str:
     return _normalize_batch([line])[0]
 
 
-@lru_cache(maxsize=8192)
-def _template_key(line: str) -> str:
-    """Template key with volatile slots normalized; '' = not groupable."""
-    norm = _normalize_line(line)
-    if len(norm) < 20:
-        return ""
-    # Distinct port/config values must not share a template key.
-    _exempt, is_value, keys = _scan_batch2([line or ""], [norm])
-    if is_value[0]:
-        return ""
-    key = keys[0]
-    if len(key) < 20:
-        return ""
-    return key
-
-
 def _fold_templates(
     flagged: list[tuple[str, bool]],
     deadline: Any | None = None,
 ) -> tuple[list[tuple[str, bool]], int, int]:
     """Fold scattered same-template runs, keeping the first of each group."""
     groups: dict[str, list[int]] = {}
-    # Batch path unless a test patches trimtok.core.is_exempt; then honour the
-    # patched callable per line (identity check against the signals import).
-    use_batch = is_exempt is _signals_is_exempt
     for start in range(0, len(flagged), 512):
         if deadline is not None:
             deadline.check()
@@ -162,35 +131,20 @@ def _fold_templates(
             raw_lines.append(line)
         if not cand_idx:
             continue
-        # One normalize batch per 512-line chunk (Rust) instead of per-line
-        # calls; the <20-char gate is applied after, identically for both
-        # the batch and patch-honouring paths below.
-        norms = (
-            _normalize_batch(raw_lines)
-            if use_batch
-            else [_normalize_line(x) for x in raw_lines]
-        )
+        norms = _normalize_batch(raw_lines)
         keep = [k for k, nm in enumerate(norms) if len(nm) >= 20]
         raw_lines = [raw_lines[k] for k in keep]
         cand_idx = [cand_idx[k] for k in keep]
         norms = [norms[k] for k in keep]
         if not cand_idx:
             continue
-        if use_batch:
-            exempts, values, keys = _scan_batch2(raw_lines, norms)
-            for j, idx in enumerate(cand_idx):
-                if exempts[j] or values[j]:
-                    continue
-                key = keys[j]
-                if len(key) >= 20:
-                    groups.setdefault(key, []).append(idx)
-        else:
-            for j, idx in enumerate(cand_idx):
-                if is_exempt(raw_lines[j]):
-                    continue
-                key = _template_key(raw_lines[j])
-                if key:
-                    groups.setdefault(key, []).append(idx)
+        exempts, values, keys = _scan_batch2(raw_lines, norms)
+        for j, idx in enumerate(cand_idx):
+            if exempts[j] or values[j]:
+                continue
+            key = keys[j]
+            if len(key) >= 20:
+                groups.setdefault(key, []).append(idx)
     big = {k: v for k, v in groups.items() if len(v) >= 3}
     if not big:
         return flagged, 0, 0
@@ -295,17 +249,7 @@ def detect_kind(text: str) -> str:
 
 
 def _classify(lines: list[str]) -> list[tuple[str, bool]]:
-    """Single pass importance flags: classify once, reuse across stages.
-
-    Batch path unless a test patches trimtok.core.is_important; then honour the
-    patched callable per line (identity check against the signals import),
-    exactly like _fold_templates / _fold_repeats. is_important is
-    ``line.startswith(KEEP_PREFIX) or is_fault_line(line)``, so the fence is
-    re-applied here and every fault verdict comes from one FFI crossing
-    instead of one lru_cache lookup per line.
-    """
-    if is_important is not _signals_is_important:
-        return [(line, is_important(line)) for line in lines]
+    """Single pass importance flags: one Rust fault batch for the whole list."""
     faults = _fault_batch(lines)
     return [(line, line.startswith(_KEEP_PREFIX) or fault)
             for line, fault in zip(lines, faults)]
@@ -317,21 +261,11 @@ def _fold_repeats(
 ) -> tuple[list[tuple[str, bool]], int]:
     """Fold adjacent normalized-duplicate runs. Returns ((line, important), hidden)."""
     n = len(flagged)
-    # Batch path unless a test patches trimtok.core.is_exempt; then honour the
-    # patched callable per line (identity check against the signals import),
-    # exactly like _fold_templates. The Rust batch precomputes normalized
-    # lines in one FFI crossing; fuzzy verdicts are precomputed ONLY for
-    # adjacent pairs (k, k+1) plus, per run-scan window, for the anchor
-    # pairs the scan actually reaches — never all-pairs (1.28M pairs on a
-    # 2000-line corpus = 31s). The run-scan loop stays in Python because
-    # its break conditions (important/exempt/short-norm gates) are
-    # order-dependent against that very precomputation.
-    use_batch = is_exempt is _signals_is_exempt
-    _norms_all: list[str] | None = None
-    if use_batch and n:
+    norms_all: list[str] = []
+    if n:
         if deadline is not None:
             deadline.check()
-        _norms_all = _normalize_batch([ln for ln, _ in flagged])
+        norms_all = _normalize_batch([ln for ln, _ in flagged])
     out: list[tuple[str, bool]] = []
     hidden = 0
     i = 0
@@ -352,11 +286,10 @@ def _fold_repeats(
             out.append((line, important))
             i += 1
             continue
-        norm = _norms_all[i] if _norms_all is not None else _normalize_line(line)
+        norm = norms_all[i]
         j = i + 1
         # Fuzzy template match (>=0.85) on short lines only: O(n^2) guard.
         _short_norm = len(norm) < 200
-        _do_fuzzy = _FUZZY_AVAILABLE and _short_norm
         while j < n and not flagged[j][1]:
             if deadline is not None and (j & 511) == 0:
                 deadline.check()
@@ -367,27 +300,15 @@ def _fold_repeats(
                 _exempt_cache[_other] = _oex
             if _oex:
                 break
-            other_norm = (
-                _norms_all[j] if _norms_all is not None else _normalize_line(_other)
-            )
+            other_norm = norms_all[j]
             if other_norm == norm:
                 j += 1
                 continue
             if not _short_norm or len(other_norm) >= 200:
                 break
-            if _do_fuzzy:
-                if _norms_all is not None:
-                    # One Rust verdict for this anchor pair (i, j). Send
-                    # only the two strings: passing the whole 2000-line
-                    # list per call costs 0.44ms (surrogate scan + FFI
-                    # copy) and multiplied by ~2000 calls is the measured
-                    # 880ms regression; two strings cost 0.01ms.
-                    sim = _fuzzy_batch([norm, other_norm], [(0, 1)])[0]
-                else:
-                    sim = _Levenshtein.normalized_similarity(norm, other_norm)
-            else:
-                import difflib
-                sim = difflib.SequenceMatcher(None, norm, other_norm).ratio()
+            # One Rust verdict for this anchor pair (i, j). Two strings, not
+            # the whole list: the list form costs 0.44ms per call.
+            sim = _fuzzy_batch([norm, other_norm], [(0, 1)])[0]
             if sim < 0.85:
                 break
             j += 1

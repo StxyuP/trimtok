@@ -267,26 +267,7 @@ fn is_exempt(line: &str) -> bool {
     exempt_re().is_match(line)
 }
 
-#[pyfunction]
-fn is_exempt_batch(lines: Vec<String>) -> Vec<bool> {
-    let re = exempt_re();
-    lines
-        .iter()
-        .map(|line| line.starts_with("TRIMTOK_KEEP:") || re.is_match(line))
-        .collect()
-}
-
 /// Port of signals._VALUE_LINE_RE.search (line-wise contract: no trailing \n).
-#[pyfunction]
-fn is_value_line(line: &str) -> bool {
-    value_line_re().is_match(line)
-}
-
-#[pyfunction]
-fn is_value_line_batch(lines: Vec<String>) -> Vec<bool> {
-    let re = value_line_re();
-    lines.iter().map(|l| re.is_match(l)).collect()
-}
 
 /// Merge-scanner port of SLOT_RE.sub("{}"): earliest start wins, tie -> nodigit
 /// (Python alternation order); a chosen match blocks overlapping events whole.
@@ -383,36 +364,12 @@ fn slot_sub(line: &str) -> String {
     out
 }
 
-#[pyfunction]
-fn slot_sub_batch(lines: Vec<String>) -> Vec<String> {
-    lines.iter().map(|l| slot_sub(l)).collect()
-}
-
 /// Combined batch: one FFI crossing per payload computing exempt flags,
 /// value-line flags, and slot-substituted text for template keys.
-/// This is the t10 design boundary — callers in core/dedup use ONE call
-/// per payload instead of per-line Python-side regex.
-#[pyfunction]
-fn template_scan_batch(lines: Vec<String>) -> (Vec<bool>, Vec<bool>, Vec<String>) {
-    let ex = exempt_re();
-    let vl = value_line_re();
-    let mut exempt = Vec::with_capacity(lines.len());
-    let mut value = Vec::with_capacity(lines.len());
-    let mut slots = Vec::with_capacity(lines.len());
-    for line in &lines {
-        exempt.push(line.starts_with("TRIMTOK_KEEP:") || ex.is_match(line));
-        value.push(vl.is_match(line));
-        slots.push(slot_sub(line));
-    }
-    (exempt, value, slots)
-}
-
-/// Two-input batch: exempt/value verdicts on the raw lines, slot substitution
-/// on the normalized lines. Callers (core._template_key, dedup._intra_template_key)
-/// check the value pattern on the ORIGINAL line but substitute slots on the
-/// normalized line, so a single-input batch cannot express both. Contract:
-/// raw_lines.len() == norm_lines.len() (enforced by zipping; callers build
-/// both lists from the same payload).
+/// Two-input: exempt/value verdicts on the raw lines, slot substitution on the
+/// normalized lines, because callers check the value pattern on the original
+/// line but build template keys from the normalized one. Contract:
+/// raw_lines.len() == norm_lines.len() (enforced by zipping).
 #[pyfunction]
 fn template_scan_batch2(
     raw_lines: Vec<String>,
@@ -2704,11 +2661,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
     m.add_function(wrap_pyfunction!(group_directory_siblings, m)?)?;
     m.add_function(wrap_pyfunction!(prune_unified_diff, m)?)?;
-    m.add_function(wrap_pyfunction!(is_exempt_batch, m)?)?;
-    m.add_function(wrap_pyfunction!(is_value_line, m)?)?;
-    m.add_function(wrap_pyfunction!(is_value_line_batch, m)?)?;
-    m.add_function(wrap_pyfunction!(slot_sub_batch, m)?)?;
-    m.add_function(wrap_pyfunction!(template_scan_batch, m)?)?;
     m.add_function(wrap_pyfunction!(template_scan_batch2, m)?)?;
     m.add_function(wrap_pyfunction!(normalize_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
