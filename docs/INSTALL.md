@@ -48,8 +48,10 @@ python scripts/build_fast.py
 python -c "from trimtok import trimtok_fast; print(trimtok_fast.is_exempt('port 8080'))"
 ```
 
-The script runs `cargo build --release` in `rust/trimtok_fast/` and copies
-the artifact into `trimtok/` under your interpreter's `EXT_SUFFIX` name
+The script runs `cargo build --release -p trimtok_fast` in the `rust/` workspace
+(`trimtok-core` holds the pure logic, `trimtok_fast` is the pyo3 adapter) and
+copies the artifact from `rust/target/release/` into `trimtok/` under your
+interpreter's `EXT_SUFFIX` name
 (e.g. `trimtok_fast.cpython-313-x86_64-linux-gnu.so`). Until it exists,
 `import trimtok` raises — that is deliberate, not a bug to work around by
 deleting the import.

@@ -85,7 +85,7 @@ once at the adapter.
 | 2e | boundary decoder in Rust entry points; delete `signals._surrogate_safe` | 20k fuzz, gate 32/32, suite green |
 | 2d | `dedup_file_lane._unwrap_numbered_lines` → core | 20k fuzz, gate 32/32 |
 | 2c | `core._fold_templates`, then `_fold_repeats` (run-scan + fuzzy in one crossing) | 20k fuzz, deadline tests, gate 32/32 |
-| 3 | extract `trimtok-core` + `trimtok-py` from `trimtok_fast`; `Config`/`Engine` in place | `cargo test` + golden vectors, suite green |
+| 3 | extract `trimtok-core` + `trimtok-py` from `trimtok_fast`; `Config`/`Engine` in place | `cargo test` + golden vectors, suite green | **done** (crates split; `Config`/`Engine` moved to Phase 4 with the CLI, their first real consumer) |
 | 4 | `trimtok-cli` binary; agy hooks switch to `trimtok-hook`; measure hook startup before/after | hook smoke on both hosts |
 | 5 | optional: `ccr` storage in Rust (`rusqlite` + `zstd`) only if measured | single data dir `~/.trimtok` unchanged |
 

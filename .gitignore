@@ -50,7 +50,8 @@ nr-db2-*/
 trimtok-agy-hooks/
 tt-agy-hooks-*/
 
-# Rust extension: source under rust/ is committed; build output is not.
-/rust/trimtok_fast/target/
+# Rust workspace: source under rust/ is committed; build output is not.
+# One shared target dir for every member (trimtok-core, trimtok_fast).
+/rust/target/
 # Vendored extension binary shipped for git-clone distribution (Rust-only, no fallback).
 !trimtok/trimtok_fast.cp314-win_amd64.pyd

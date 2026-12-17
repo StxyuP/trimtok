@@ -19,18 +19,24 @@ import tempfile
 
 def main() -> int:
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    crate = os.path.join(repo, "rust", "trimtok_fast")
+    # Cargo workspace at rust/: one shared target dir, adapter is the
+    # `trimtok_fast` package inside it.
+    workspace = os.path.join(repo, "rust")
     dest_dir = os.path.join(repo, "trimtok")
     ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
     cargo = shutil.which("cargo")
     if not cargo:
         print("error: cargo not found on PATH. Install Rust (https://rustup.rs), then re-run.", file=sys.stderr)
         return 2
-    build = subprocess.run([cargo, "build", "--release"], cwd=crate)
+    # pyo3's build script must target the interpreter running this script, not
+    # whatever `python` happens to be first on PATH.
+    env = dict(os.environ)
+    env["PYO3_PYTHON"] = sys.executable
+    build = subprocess.run([cargo, "build", "--release", "-p", "trimtok_fast"], cwd=workspace, env=env)
     if build.returncode != 0:
         return build.returncode
     dll_ext = ".dll" if sys.platform == "win32" else ".so"
-    built = os.path.join(crate, "target", "release", f"trimtok_fast{dll_ext}")
+    built = os.path.join(workspace, "target", "release", f"trimtok_fast{dll_ext}")
     if not os.path.exists(built):
         print(f"error: build output missing: {built}", file=sys.stderr)
         return 3

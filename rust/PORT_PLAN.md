@@ -116,6 +116,17 @@ red regardless of the port: with parallel `cargo` builds on 4 CPUs the same four
 on the pre-1b clone `75be947` as on the 1b tree, and all 386 non-timing tests passed.
 Run the suite on a quiet machine before reading a red as a regression.
 
+## Phase 3 — workspace split (done)
+
+`rust/Cargo.toml` is a workspace: `trimtok-core` (pure Rust, regex only, zero pyo3,
+2,902 lines) + `trimtok_fast` (pyo3 adapter, 403 lines, 21 `#[pyfunction]`, same names,
+argument names, defaults, docstrings and boundary decode). Deadline-aware folds are generic
+over the error type, so a Python `TimeoutError` still lands in the same except path.
+Workspace target dir is `rust/target/`; `scripts/build_fast.py` builds `-p trimtok_fast`
+with `PYO3_PYTHON=sys.executable`. `cargo tree -p trimtok-core` shows regex only.
+Gate 32/32; suite 400 passed, 1 skipped. `Config`/`Engine`/`TtError` are deferred to
+Phase 4 (the CLI is their first real consumer).
+
 ## Decisions and remaining scope
 
 The engine question is closed: use explicit guard-character/scanner rewrites on the plain

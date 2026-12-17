@@ -1,0 +1,9 @@
+[workspace]
+members = ["trimtok-core", "trimtok_fast"]
+resolver = "2"
+
+# Release profile lives at the workspace root: cargo ignores `[profile.*]` in
+# member manifests, and the workspace shares one target dir (rust/target/).
+[profile.release]
+opt-level = 3
+lto = true
