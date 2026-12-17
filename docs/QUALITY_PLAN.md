@@ -61,6 +61,12 @@ Measured: `import trimtok` 170.9 -> 4.9 ms in-process (2 modules instead of 20);
 Tests that patched internals patch `trimtok._plugin.<name>`; `tests/test_lazy_init.py` pins the
 laziness. Suite 410 passed, 1 skipped; gate 32/32; hook parity 166/166.
 
+## Q6 — dead glue retired (landed 2026-12-17)
+
+Removed the `fuzzy_batch` pyfunction (no Python caller since `signals._fuzzy_batch` went with the
+fold-loop port) and `trimtok-core::fuzzy_batch_pairs`; `trimtok_fast` exposes 20 entry points.
+`lev_normalized_similarity` stays (fold_repeats uses it). Gate 32/32; suite 410 passed, 1 skipped.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->

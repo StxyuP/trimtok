@@ -351,23 +351,6 @@ pub fn lev_normalized_similarity(a: &str, b: &str) -> f64 {
     1.0 - (d as f64) / (m as f64)
 }
 
-/// RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12).
-/// pairs: index pairs into `strings`; callers compare against the 0.85 fold
-/// threshold, so the raw ratio as f64 is enough.
-pub fn fuzzy_batch_pairs(strings: &[String], pairs: &[(usize, usize)]) -> Vec<f64> {
-    let n = strings.len();
-    pairs
-        .iter()
-        .map(|&(a, b)| {
-            if a >= n || b >= n {
-                0.0
-            } else {
-                lev_normalized_similarity(&strings[a], &strings[b])
-            }
-        })
-        .collect()
-}
-
 
 pub fn is_exempt_str(line: &str) -> bool {
     if line.starts_with("TRIMTOK_KEEP:") {

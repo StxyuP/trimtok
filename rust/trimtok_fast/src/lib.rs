@@ -6,7 +6,7 @@
 
 use pyo3::prelude::*;
 use trimtok_core::{
-    fault_batch_lines, fault_line, fault_sig_batch_lines, fuzzy_batch_pairs,
+    fault_batch_lines, fault_line, fault_sig_batch_lines,
     group_search_hits_impl, is_exempt_str, looks_search_shaped_str, looks_secret_str,
     normalize_batch_lines, prune_js_lines, prune_python_lines, prune_test_runner_str,
     template_scan_batch2_lines, unwrap_numbered_lines_impl, FOLD_SECTION_HEAD_KEEP,
@@ -85,15 +85,6 @@ fn normalize_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 fn fault_sig_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let lines = py_lines(lines)?;
     Ok(fault_sig_batch_lines(&lines))
-}
-
-/// RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12).
-/// pairs: index pairs into `strings`; callers compare against the 0.85 fold
-/// threshold, so the raw ratio as f64 is enough.
-#[pyfunction]
-fn fuzzy_batch(strings: &Bound<'_, PyAny>, pairs: Vec<(usize, usize)>) -> PyResult<Vec<f64>> {
-    let strings = py_lines(strings)?;
-    Ok(fuzzy_batch_pairs(&strings, &pairs))
 }
 
 /// Port of `pruners.listing.group_directory_siblings` (Phase 1a).
@@ -384,7 +375,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(template_scan_batch2, m)?)?;
     m.add_function(wrap_pyfunction!(normalize_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
-    m.add_function(wrap_pyfunction!(fuzzy_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_batch, m)?)?;
     m.add_function(wrap_pyfunction!(is_fault_line, m)?)?;
     m.add_function(wrap_pyfunction!(prune_python_traceback, m)?)?;
