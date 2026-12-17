@@ -1,4 +1,5 @@
 {
- "gate": "passthrough_small",
- "reason": "micro_no_gain"
+ "gate": "passthrough_policy",
+ "policy": "content_tool",
+ "reason": "content_tool"
 }

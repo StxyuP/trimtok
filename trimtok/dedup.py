@@ -1068,18 +1068,12 @@ def compress_tool_result(
         failed_hashes = seen_state.setdefault("failed_raw", set())
         # Only a previously reverted hash without a span may be skipped.
         if _rh in failed_hashes and not any(h == _rh for h, _ in seen_state["spans"]):
-            # B2b rerun pointer: an identical result was already stored in CCR
-            # by an earlier fold, so ship a short pointer instead of the full
-            # body again. Falls back to verbatim when no ref resolves.
-            try:
-                _ref = _ccr_put(result)
-            except Exception:
-                _ref = ""
-            if _ref:
-                _ptr = f'[tt:rerun {_ref} ({len(result)} chars) — retrieve(hash="{_ref}")]'
-                return _ptr, {"gate": "passthrough_repeat_pointer", "digest": _rh,
-                              "ccr_ref": _ref, "ms": 0.0}
-            return result, {"gate": "passthrough_repeat", "ms": 0.0}
+            # Same payload again after a fold that did not stick: ship the body
+            # verbatim. The old B2b pointer (`[tt:rerun #ref ...]`) made the
+            # model blind a second time -- 338 of them shipped before 2026-12-17
+            # and every one kept the loop alive.
+            return result, {"gate": "passthrough_repeat", "loop_break": 1,
+                            "digest": _rh, "ms": 0.0}
         if deadline is not None:
             deadline.check()
         text, h_saved = hygiene(result)

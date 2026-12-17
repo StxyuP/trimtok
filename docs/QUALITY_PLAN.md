@@ -28,6 +28,30 @@ measured and not justified as specified. This plan is what the port left behind.
 | Q5 | Parallel chunks with deterministic order (rayon) where chunks are independent (fold_templates chunk scan, batch entry points over >= 4k lines) | 193 ms wall, 24.5k-line corpus, 4 CPUs | byte-identical output on corpus + 20k fuzz; p50/p95 on a 1 MB payload | medium: order/nondeterminism traps |
 | Q6 | Retire glue the port left: dead adapter surface (`fuzzy_batch` pyfunction is unused since `signals._fuzzy_batch` went), single-line FFI wrappers in hot loops (`_normalize_line`, `_fault_sig` lru_cache), `_fault_batch` vs `fault_batch_lines` naming, PORT_PLAN ledger rows | dead code hides the real contract; one crossing per line is a tax | suite + vectors; no behaviour change | low |
 
+## Q7 — loop guard (landed 2026-12-17, before Q1)
+
+Measured two ways:
+
+1. **Hermes session store** (`state.db`, 43,457 assistant messages with tool calls): a call counts
+   as a loop when the same (tool, args) is issued again within the next 5 calls. Real rate:
+   terminal 1% (309/25,227), skill_view 1% (21/1,674), read_file 0% (40/12,049), tool_call 2%
+   (52/2,108). Tight identical loops are rare.
+2. **Trimtok telemetry** (`usage.jsonl`): the `rerun_after_fold` counts (trimtok_retrieve 82/105,
+   skill_view 55/81, ...) were **inflated by a fingerprint bug** — `_fold_fingerprint` kept only a
+   whitelist of arg keys (command/file_path/query/...), so `hash`, `name`, `code` were dropped and
+   every call of those tools in a session shared one fingerprint. Fixed: all non-volatile args count.
+
+What still justifies the change: the fold made the model blind to what it asked for — the A/B probe
+shows the old path shipped a 50-char `[tt:rerun #ref]` pointer on the second identical call and a
+124-char `[tt:skill_cached]` stub for a repeated skill_view. Landed: `_CONTENT_TOOLS` verbatim policy;
+skill stub removed; rerun after a lossy fold ships the body + `[tt:loop_break]`; lossless cleanups do
+not count as folds; fingerprint fixed.
+
+A/B probe (3 identical calls, old -> new): skill_view [2774, 50, 50] -> [2774, 2774, 2774],
+trimtok_retrieve [8781, 50, 50] -> [8901, 8901, 8901]; 0 `[tt:rerun` on all 7 tools.
+Open: the general >=3-identical-calls hint (layer 3) is NOT implemented — wait for honest
+post-fix telemetry (`loop_break` count, rerun count) before adding another marker.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->

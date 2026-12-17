@@ -61,6 +61,22 @@ _EDIT_TOOLS = frozenset({
 })
 _DIFF_HEAD_RE = re.compile(r"^(?:diff --git |--- a/|\+\+\+ b/|@@ -\d)", re.M)
 
+# Tools whose result *is* the content the agent asked for. Folding them made
+# the model blind to what it requested and it re-called the same tool: measured
+# 2026-12-17 on ~4k real telemetry rows, 202 reruns across these 7 tools
+# (trimtok_retrieve 82/105, skill_view 55/81, session_search 11/17, ...). The
+# escape hatch must never be folded either: `trimtok_retrieve` output was
+# TOON-folded 13,040 -> 854 chars and the agent called it again.
+_CONTENT_TOOLS = frozenset({
+    "trimtok_retrieve",
+    "trimtok_exec",
+    "skill_view",
+    "skills_list",
+    "brain_read",
+    "session_search",
+    "todo_list",
+})
+
 # Inline secret shapes live in Rust (`trimtok_fast.looks_secret`); the seven
 # patterns, in order, are documented in `rust/trimtok_fast/src/lib.rs`.
 # Deliberately narrow: a false positive only costs one uncompressed payload,
@@ -119,6 +135,8 @@ def classify(
     tool_norm = (tool or "").strip().lower()
     if tool_norm in _EDIT_TOOLS:
         return Policy(verbatim=True, reason="edit_tool", level="off")
+    if tool_norm in _CONTENT_TOOLS:
+        return Policy(verbatim=True, reason="content_tool", level="off")
     # A diff from a tool payload *is* the edit instruction. A diff from a terminal
     # command (`git diff`) is a report: the pruner keeps every changed line, so it
     # can be folded safely. Exclude `terminal` so tool-routed `git diff` still folds.

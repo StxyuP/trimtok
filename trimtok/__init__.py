@@ -26,21 +26,28 @@ _FOLDED_CALLS: OrderedDict[tuple[str, str], int] = OrderedDict()
 _MAX_FOLDED_CALLS = 512
 
 
+# Args that change on every call and say nothing about what the model asked for.
+_VOLATILE_ARG_KEYS = frozenset({
+    "tool_call_id", "call_id", "session_id", "task_id", "turn_id", "message_id", "id",
+})
+
+
 def _fold_fingerprint(tool_name: str, args: Any) -> str:
-    """Stable identity for "the model asked the same thing again"."""
+    """Stable identity for "the model asked the same thing again".
+
+    Every non-volatile arg counts: the old whitelist (command/file_path/query/...)
+    dropped `hash` (trimtok_retrieve), `name` (skill_view) and `code`
+    (execute_code), so all calls of those tools in a session shared one
+    fingerprint and the rerun flag fired on *different* requests.
+    """
     try:
         if not tool_name:
             return ""
         if isinstance(args, dict):
-            core = {
-                k: args.get(k)
-                for k in ("command", "cmd", "file_path", "path", "pattern", "query",
-                          "offset", "limit", "url", "glob")
-                if args.get(k) is not None
-            }
-            payload = json.dumps(core, sort_keys=True, default=str)[:400]
+            core = {k: v for k, v in args.items() if k not in _VOLATILE_ARG_KEYS}
+            payload = json.dumps(core, sort_keys=True, default=str)[:2000]
         else:
-            payload = str(args)[:400]
+            payload = str(args)[:2000]
         return f"{tool_name}\x00{payload}"
     except Exception:
         return ""
@@ -319,6 +326,8 @@ def _usage_tool(tool_name: Any, result: Any, stats: dict, ctx: Any, args: Any = 
             entry["rerun_since_chars"] = int(stats.get("rerun_since_chars") or 0)
         if stats.get("rerun_pointer"):
             entry["rerun_pointer"] = 1
+        if stats.get("loop_break"):
+            entry["loop_break"] = 1
         if str(tool_name or "") == "terminal" and isinstance(args, dict):
             cmd = args.get("command") or args.get("cmd")
             if cmd:
@@ -599,14 +608,17 @@ def _intent_rank(content: str, intent: str, budget: int, args: dict, ctx: Any) -
 
 
 
-def _rerun_pointer(raw: str, digest: str) -> str:
-    """Short pointer for a verbatim rerun of an already-folded result.
+def _loop_break_text(raw: str) -> str:
+    """Marker line + the body verbatim for a rerun after a fold.
 
-    The original is already in CCR (written by _finalize on the first fold),
-    so retrieve(hash="#<digest>") resolves this pointer back to the full body.
+    A rerun proves the fold cost a turn: the model repeated the identical call
+    because the folded body did not answer it. The body ships untouched with a
+    one-line note; the next identical call takes the same path (no re-fold).
     """
-    ref = "#" + digest.lstrip("#")
-    return f'[tt:rerun {ref} ({len(raw)} chars) — retrieve(hash="{ref}")]'
+    return (
+        f"[tt:loop_break] identical call repeated after a fold — returning "
+        f"{len(raw)} chars verbatim; do not call it again.\n"
+    ) + raw
 
 
 def _finalize(
@@ -906,15 +918,22 @@ def _on_tool_result(
         if _fp:
             _key = (sid, _fp)
             _prev_saved = _FOLDED_CALLS.get(_key)
+            # A lossless cleanup (tier0 micro / skill_clean) hid nothing from the
+            # model, so it is not a fold for loop purposes: recording it flagged
+            # every repeat as a rerun and stamped `loop_break` on a skill body.
+            _did_fold = bool(
+                stats.get("gate") == "ok" and stats.get("saved_chars")
+                and not stats.get("lossless_tier0")
+            )
             if _prev_saved is not None:
                 # The previous call with these exact args was folded; the model
                 # is asking again, so that fold cost a turn and bought nothing.
                 stats["rerun_after_fold"] = 1
                 stats["rerun_since_chars"] = int(_prev_saved or 0)
-            if stats.get("rerun_after_fold") and stats.get("gate") == "ok" and stats.get("saved_chars"):
+            if stats.get("rerun_after_fold") and _did_fold:
                 # Still a rerun: keep the prior fold memory (don't refresh saved).
                 _FOLDED_CALLS.move_to_end(_key)
-            elif stats.get("gate") == "ok" and stats.get("saved_chars"):
+            elif _did_fold:
                 _FOLDED_CALLS[_key] = int(stats.get("saved_chars") or 0)
                 _FOLDED_CALLS.move_to_end(_key)
                 while len(_FOLDED_CALLS) > _MAX_FOLDED_CALLS:
@@ -927,19 +946,22 @@ def _on_tool_result(
                 _FOLDED_CALLS.pop(_key, None)
     except Exception:
         pass
+    # A rerun after a fold means the fold bought nothing: the model repeated the
+    # identical call because it never saw the body. Ship the body verbatim with
+    # one marker line -- the old B2b `[tt:rerun #ref ...]` pointer was shorter
+    # than the stub, so the model stayed blind (338 shipped before 2026-12-17).
+    if stats.get("rerun_after_fold") and stats.get("gate") == "ok":
+        out = _loop_break_text(result)
+        stats.update(gate="rerun_verbatim", loop_break=1, saved_chars=0,
+                     after_chars=len(out), rerun_pointer=0)
+        _usage_tool(tool_name, result, stats, ctx, args=effective_args)
+        return out
     out = _finalize(result, new_result, stats, ctx, {
         "tool": str(tool_name or "tool"),
         "kind": "tool_result",
     })
     if stats.get("gate") == "ok" and out is None:
         stats = _storage_failure_stats(stats, result)
-    # B2b rerun pointer: the model repeated the exact call after a fold.
-    # Ship a short CCR pointer instead of re-folding / re-shipping the body.
-    if out is not None and stats.get("rerun_after_fold") and stats.get("ccr_ref"):
-        _ptr = _rerun_pointer(result, str(stats["ccr_ref"]))
-        if len(_ptr) < len(out):
-            out = _ptr
-            stats["rerun_pointer"] = 1
     _usage_tool(tool_name, result, stats, ctx, args=effective_args)
     if (out is not None and stats.get("gate") == "ok") or stats.get("gate") == "passthrough_reference":
         # note_turn even for a verbatim read: expire_old_turns ages the file

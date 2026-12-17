@@ -131,30 +131,32 @@ class TestFoldRerunTelemetry(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("rerun", out.lower())
 
-    def test_tier0_rerun_ships_resolvable_pointer(self) -> None:
-        """Tier0 micro fold on repeat ships a short CCR pointer, not the body."""
-        from trimtok import ccr
-
-        payload = json.dumps(
-            [{"id": i, "name": f"  item-{i}  ", "v": i} for i in range(40)])
-        self.assertGreaterEqual(len(payload), 512)
-        self.assertLess(len(payload), 2048)
+    def test_rerun_after_a_fold_ships_the_body_verbatim(self) -> None:
+        """A rerun after a fold must see the body: verbatim + marker, never a pointer."""
+        payload = "\n".join(
+            f"INFO 2026-12-17T10:00:{i % 60:02d}Z worker {i % 7} handled request {i} in 12 ms"
+            for i in range(160)
+        )
+        self.assertGreaterEqual(len(payload), 2048)
         outs = []
         for i in range(3):
             outs.append(trimtok._on_tool_result(
-                tool_name="todo_list", args={"todos": []}, result=payload,
+                tool_name="process_manage", args={"action": "poll", "session_id": "p1"}, result=payload,
                 session_id="tel-tier0", turn_id=str(i)) or "")
-        # Cold call ships the cleaned body; repeats ship the pointer.
-        self.assertNotIn("[tt:rerun", outs[0])
+        # The cold call folds; a repeat ships the body verbatim with the marker.
+        self.assertNotIn("[tt:loop_break", outs[0])
+        self.assertLess(len(outs[0]), len(payload))
         for out in outs[1:]:
-            self.assertIn("[tt:rerun", out)
-            self.assertLess(len(out), len(outs[0]))
-            ref = out.split("[tt:rerun", 1)[1].split("(", 1)[0].strip()
-            self.assertEqual(ccr.get(ref), payload)
+            self.assertIn("[tt:loop_break", out)
+            self.assertIn(payload, out)
+            self.assertNotIn("[tt:rerun", out)
         rows = [r for r in self._rows() if r.get("hook") == "tool"][-3:]
-        self.assertEqual(rows[0].get("rerun_pointer", 0), 0)
+        self.assertEqual(rows[0].get("loop_break", 0), 0)
         for row in rows[1:]:
-            self.assertEqual(row.get("rerun_pointer"), 1)
+            self.assertEqual(row.get("loop_break"), 1)
+            self.assertEqual(row.get("gate"), "rerun_verbatim")
+            self.assertEqual(row.get("saved"), 0)
+            self.assertEqual(row.get("rerun_pointer", 0), 0)
 
 
 if __name__ == "__main__":

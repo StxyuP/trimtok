@@ -373,17 +373,12 @@ def skill_cache(
     if skill_name:
         entry = _session_cache("skills", skill_name, result, session_id)
         if entry is not None:
-            cache, prev = entry
-            if prev and prev.get("digest") == rh:
-                prev_ref = str(prev.get("ref") or rh).lstrip("#")
-                stub = (
-                    f"[tt:skill_cached name=\"{skill_name}\" #{prev_ref} ({len(result)} chars) "
-                    "— identical to prior skill_view in active context -> trimtok_retrieve]"
-                )
-                if len(stub) < len(result):
-                    tb, ta = _tok_pair(result, stub)
-                    if ta < tb:
-                        return stub, _stats(result, stub, tb, ta, "skill_cache_hit", rh, t0)
+            cache, _prev = entry
+            # A repeat skill_view used to ship a 124-char `[tt:skill_cached]`
+            # stub claiming "identical to prior skill_view in active context".
+            # After a compaction the earlier body is gone, so the agent called
+            # skill_view again: 55 reruns out of 81 calls (measured 2026-12-17).
+            # The cleaned body ships every time; the cache only keeps the ref.
             ref = _ccr_put(result)
             from .dedup import _SEEN_LOCK
             with _SEEN_LOCK:

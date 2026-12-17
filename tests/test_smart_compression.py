@@ -93,17 +93,19 @@ class TestSmartCompression(unittest.TestCase):
         self.assertEqual(meta["envelope_path"], "data.web")
         self.assertNotIn('"web":[', cand)
 
-    def test_skills_list_repeat_cache_hit(self):
+    def test_skills_list_is_never_folded(self):
+        """skills_list is a content tool: verbatim on every call (55 reruns when stubbed)."""
         payload = json.dumps({
             "success": True,
             "skills": [{"name": f"skill-{i}", "description": f"Does useful task {i}"} for i in range(30)],
         })
         out1, st1 = compress_tool_result("skills_list", payload, args={}, session_id="test_smart_wave", min_chars=500)
         out2, st2 = compress_tool_result("skills_list", payload, args={}, session_id="test_smart_wave", min_chars=500)
-        self.assertEqual(st2.get("gate"), "ok")
-        self.assertEqual(st2.get("kind"), "skills_list_cache_hit")
-        self.assertTrue(out2.startswith("[tt:skills_list_cached"))
-        self.assertLess(len(out2), 200)
+        for out, st in ((out1, st1), (out2, st2)):
+            self.assertEqual(st.get("gate"), "passthrough_policy")
+            self.assertEqual(st.get("reason"), "content_tool")
+            self.assertEqual(out, payload)
+            self.assertNotIn("[tt:skills_list_cached", out)
 
     def test_search_files_common_prefix_with_mixed_windows_msys_paths(self):
         files = [f"C:/Users/user0/Workspace/trimtok/sub/file_{i}.py" for i in range(12)] + [
@@ -118,7 +120,8 @@ class TestSmartCompression(unittest.TestCase):
         self.assertIn("file_0.py", parsed["files"])
         self.assertIn("/c/Users/user0/Workspace/trimtok/sub/alt.py", parsed["files"])
 
-    def test_session_search_folds_long_messages_and_tool_calls_preserving_metadata(self):
+    def test_session_search_is_never_folded(self):
+        """session_search results are the answer the agent asked for: verbatim."""
         payload = json.dumps({
             "success": True,
             "results": [{
@@ -134,12 +137,10 @@ class TestSmartCompression(unittest.TestCase):
             }],
         })
         out, st = compress_tool_result("session_search", payload, session_id="test_smart_wave", min_chars=500)
-        self.assertEqual(st.get("gate"), "ok")
-        self.assertEqual(st.get("kind"), "session_search_folded")
-        self.assertIn("matched snippet stays intact", out)
-        self.assertIn("hermes://session/sess-123", out)
-        self.assertIn("read_file", out)
-        self.assertLess(len(out), len(payload) // 2)
+        self.assertEqual(st.get("gate"), "passthrough_policy")
+        self.assertEqual(st.get("reason"), "content_tool")
+        self.assertEqual(out, payload)
+        self.assertNotIn("[tt:session_search_folded", out)
 
     def test_prune_test_runner_collapses_passes_keeps_failures(self):
         lines = [f"test_case_{i} (tests.test_suite.MyTest) ... ok" for i in range(25)]
