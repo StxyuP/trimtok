@@ -27,64 +27,70 @@ python rust/parity/check.py    # gate; must print "32/32 identical", exit 0
   → `31/32 identical`, exit 1.
 - Per ported unit, additionally: differential fuzz ≥ 20,000 cases, 0 mismatches.
 
-## Inventory (measured over `trimtok/**.py`)
+## Inventory (measured from current `trimtok/**.py` source)
 
-30 modules · 13,601 lines · 140 `re.compile` calls (125 literal patterns + 15 built at
-runtime). Counted by walking every module with `ast`: a grep for `re.compile` also
-returns 140, but it cannot tell a literal pattern from one assembled at runtime, and
-only the 125 literals can be classified automatically.
+30 modules · 12,961 lines · 120 `re.compile` calls (105 constant-string args + 15
+runtime-built), counted with `ast` after removing the test-summary spec from production.
+Rust's `regex` crate has no lookaround or backreferences; a source scan found 9
+lookaround patterns and 0 backreferences. The list below corrects the earlier count of
+8: `_FAMILY_BOUNDARY_RES` is assembled at runtime in `policy.py:197-200` and is a ninth
+blocker.
 
-Blockers — Rust's `regex` crate has no lookaround or backref. All 8 are lookaround;
-**no pattern in the package uses a backreference**:
+| module | line(s) | feature / current disposition |
+|---|---:|---|
+| `signals.py` | 126 | `_BPE_PAT` has `(?!\S)`; retained in Python only for the no-`tiktoken` estimator path |
+| `signals.py` | 209, 247-249, 296 | Fault regexes are implemented in the Rust batch path; scalar `_compute_fault` remains Python |
+| `context_engine.py` | 65 | lookbehind + `\b`; Python |
+| `dedup.py` | 125 | trailing-whitespace lookahead; Python |
+| `policy.py` | 196-199 | runtime-built lookbehind + lookahead; Python |
 
-| module | line | features |
-|---|---|---|
-| `signals.py` | 210 | lookbehind + lookahead + `\b` |
-| `signals.py` | 127, 248, 249, 250, 297 | lookahead / lookbehind |
-| `context_engine.py` | 65 | lookbehind + `\b` |
-| `dedup.py` | 125 | lookahead |
-
-The 15 runtime-built patterns (`filters.py` 228–239, `policy.py` 197, `context_engine.py`
-60, `__init__.py` 489) are invisible to the AST walk and must be read before Phase 2.
-One pattern uses named groups (`pruners/skeleton.py:14`, `(?P<indent>…)`), which Rust's
-`regex` supports — not a blocker.
-
-Every other module is blocker-free. `(?i)` appears in 7 patterns (`ccr`, `core`,
-`pruners`, `dedup_file_lane`, `policy`, `tiered_shave`, `lossless_min`) — portable, but
-case-folding semantics must be pinned by fuzz, with the U+0130 case as a required test.
+The t13 batch already hand-rewrites the fault-pattern lookarounds on the plain `regex`
+crate. Research also verified guard-character rewrites for the CCR-ref boundary and
+trailing-whitespace rules. No backreference needs support. `fancy-regex` was measured
+and rejected: it was 30–120x slower on hot lookaround patterns, adds a runtime
+`BacktrackLimitExceeded` failure absent from Python, and does not fix Python's U+0130
+case-folding difference. Keep the plain `regex` crate and prove each rewrite by fuzz.
 
 ## Phases
 
-1. **`pruners/` package** — 7 modules, 1,084 lines, 22 regexes, no regex blockers.
-   Largest regex surface and on the hot path. `skeleton.py` additionally depends on
-   Python's `ast`, so `smart_skeletonize_code` needs a parser decision before it can
-   move; the other six modules port as-is.
+1. **`pruners/` package — COMPLETE.** Six of seven logic modules are Rust-only wrappers;
+   the Python implementations were removed in the same changes. `skeleton.py` stays in
+   Python by decision: it depends on CPython 3.14 `ast` ordering, node types, positions,
+   docstrings and parse-failure semantics; no candidate parser matches those contracts
+   at acceptable cost. Measured skeletonization is 135.9 ms / 1,992.1 ms (6.82%) of the
+   32-payload parity run, so speed does not justify semantic drift. `__init__.py` remains
+   the Python public facade, not a duplicate implementation.
 
-   | order | module | lines | regexes | state |
-   |---|---|---|---|---|
-   | 1a | `listing.py` | 23 | 0 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, gate 32/32 |
-   | 1b | `diff.py` | 73 | 2 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, byte-length mutant caught, gate 32/32 |
-   | 1c | `test_runner.py` | 104 | 8 | queued |
-   | 1d | `traceback.py` | 181 | 4 | **done** — Rust-only; 20,000 fuzz cases / 0 mismatches, byte-length mutant caught (30/4,000), gate 32/32 |
-   | 1e | `search.py` | 187 | 4 | queued (already calls Rust `fault_batch`) |
-   | 1f | `fold.py` | 225 | 2 | queued |
-   | 1g | `skeleton.py` | 261 | 2 | blocked on the `ast`/parser decision |
+   | order | module | baseline lines | regexes | state |
+   |---|---|---:|---:|---|
+   | 1a | `listing.py` | 43 | 0 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, narrow-whitespace mutant caught, gate 32/32 |
+   | 1b | `diff.py` | 73 | 2 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, byte-length mutant caught, gate 32/32 |
+   | 1c | `test_runner.py` | 104 | 8 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, marks-as-word mutant caught 504/20,000 |
+   | 1d | `traceback.py` | 181 | 4 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, byte-length mutant caught 30/4,000 |
+   | 1e | `search.py` | 187 | 4 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutant caught 239/20,000 |
+   | 1f | `fold.py` | 225 | 2 | **done** — Rust-only; 20,000 fuzz / 0 mismatches, byte-length mutant caught 2,816/20,000 |
+   | — | `skeleton.py` | 261 | 2 | **stays Python** — preserve CPython `ast` semantics; do not port |
 
-   (`__init__.py` facade: 30 lines, 0 regexes, not ported.)
-2. **`policy.py` + `guard.py` + `filters.py`** — security boundary and guards. The
-   literal-prefilter idea is sound only for the six case-sensitive secret rules; the
-   `(?i)` keyword rule keeps the full regex.
-3. **Engine decision** for the 8 blocker patterns, then `signals.py`,
-   `context_engine.py`, `dedup.py`.
-4. **`ccr.py`** — vault correctness.
-5. **Cold modules** (`report.py`, `cost.py`, `__main__.py`) — review whether to port at
-   all; Rust buys nothing there.
+   (`__init__.py` facade: 30 lines, 0 regexes, intentionally Python.)
+2. **Python hot paths still to review** — scalar `signals.is_fault_line`, `policy.py`,
+   `guard.py`, `filters.py`, `context_engine.py`, and `dedup.py`. The Rust fault batch
+   exists, but scalar fault classification is still Python; this is outstanding work,
+   not a fallback of a migrated API.
+3. **`ccr.py`** — review vault boundaries only if a measured correctness/type-safety case
+   justifies porting; do not port for language uniformity.
+4. **Cold modules** (`report.py`, `cost.py`, `__main__.py`) — stay Python unless a measured
+   need appears.
 
-Each phase: port → per-unit differential fuzz (≥ 20,000 cases, 0 mismatches, plus a
-mutation check proving the harness can actually fail) → `check.py` green → delete the
-Python path in the same commit. No fallback by design, matching `_load_fast`. The fuzz
-harness itself is not committed — the durable gate is `rust/parity/golden` plus the
-suite — so each phase records its fuzz result in `CHANGELOG.md`.
+Each actual port: differential fuzz ≥20,000 cases with 0 mismatches + a mutant that
+fails, parity gate green, then remove the Python implementation in the same change.
+The fuzz harness is scratch-only; record measured results here and in `CHANGELOG.md`.
+
+**Scope note:** “Rust-only” means no Python implementation fallback for that API, not
+that all of Trimtok is Rust. Python remains the orchestrator and public facade. Optional
+backend choices are intentionally separate: `estimate_bpe_tokens` uses `_BPE_PAT` when
+`tiktoken` is unavailable; `fast_json_loads` uses stdlib `json` when `msgspec` is absent
+or rejects the input. Those are deliberate functionality paths, not hidden fallbacks for
+the six Rust-owned pruners.
 
 Latency note (measured 2026-12-16): four tests assert wall-clock caps — `under-guard`
 in `tests/test_real_corpus.py:103` (`elapsed_ms < GUARD_MS * 3` = 600 ms), plus
@@ -93,12 +99,38 @@ red regardless of the port: with parallel `cargo` builds on 4 CPUs the same four
 on the pre-1b clone `75be947` as on the 1b tree, and all 386 non-timing tests passed.
 Run the suite on a quiet machine before reading a red as a regression.
 
-## Open decision
+## Decisions and remaining scope
 
-Engine for lookaround/backref:
+The engine question is closed: use explicit guard-character/scanner rewrites on the plain
+`regex` crate. Do not add `fancy-regex`; the measured slowdown, new runtime error mode,
+and unchanged U+0130 case-folding gap outweigh its lookaround syntax support.
 
-- **(a) hand-written matching in Rust** — exact control, fastest, more code to prove.
-- **(b) `fancy-regex` crate** — supports lookaround and backref, slower, extra dependency.
+`skeleton.py` stays in Python. Revisit only if a parser proves byte-identical CPython 3.14
+`ast` node order, line/column/end positions, decorator/docstring handling, and parse
+accept/reject behavior on both the eight existing parity goldens and a 20,000-case oracle.
+
+The remaining Python hot paths are a separate project, not required to call Phase 1
+complete. Before selecting one, measure real production impact and decide if Rust adds
+correctness or type-safety value. Do not port cold CLI/report code for language uniformity.
+
+## Observed Phase 1 behavior
+
+- Full suite: `390 passed, 1 skipped` (`python -m pytest -q`).
+- Golden parity: `32/32 identical`; corpus invariants: `190/190`, 72.53% reduction of
+  1,135,441 chars (`python -m pytest tests/test_real_corpus.py::TestRealCorpus::test_corpus_invariants -q -s`).
+- The three full-corpus checks after the 1c/1e/1f wrappers landed all measured 72.53%;
+  an earlier isolated run measured 75.26% and is not the baseline.
+- Phase 1c/1e/1f each: 20,000 differential fuzz cases, 0 mismatches; mutants killed
+  504/20,000, 239/20,000, and 2,816/20,000 respectively. Harnesses remain in scratch.
+- Warm single-payload fold probe (t-log-agent): `fold_sections` 2.55→0.42 ms;
+  `fold_text_structure` 8.77→1.81 ms. This is directional for that payload only, not a
+  pipeline-wide speed claim.
+
+## Cleanup
+
+Scratch copies and fuzz harnesses live outside the repository under the Hermes scratch
+cache; the tracked tree has no references to them. Keep them until the local commit is
+verified, then remove obsolete phase copies and probes; do not add them to source control.
 
 ## Build
 

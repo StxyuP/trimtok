@@ -35,10 +35,9 @@ except Exception:
     pass
 
 
-# Rust-only hot patterns (t11): is_exempt / value-line / slot-sub live in the
-# trimtok_fast extension. There is NO Python fallback by design — if the
-# vendored binary for this CPython/platform is missing, run
-# `python scripts/build_fast.py` (needs cargo: https://rustup.rs).
+# Rust-owned fast paths live in trimtok_fast, including selected batch helpers
+# and the six ported pruner modules. They have no Python implementation fallback;
+# build the vendored extension with `python scripts/build_fast.py` if unavailable.
 def _load_fast() -> Any:
     """Import trimtok_fast; raise an actionable error naming the build step."""
     try:
@@ -50,7 +49,7 @@ def _load_fast() -> Any:
             raise ImportError(
                 "trimtok_fast extension missing for this CPython/platform. "
                 "Build it: python scripts/build_fast.py  (needs cargo: https://rustup.rs) "
-                "— is_exempt/value-line/slot-sub have no Python fallback."
+                "— Rust-owned fast paths and pruner APIs have no Python implementation fallback."
             ) from _e
     return _tf
 

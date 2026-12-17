@@ -67,7 +67,8 @@ python -m pip install -r requirements.txt
 python -m pip install tree-sitter tree-sitter-language-pack
 
 # The Rust extension is vendored for CPython 3.14 / Windows x86_64 only and
-# has NO Python fallback. On any other interpreter/platform, build it once:
+# Rust-owned hot paths and six pruner modules have no Python implementation fallback.
+# Python remains the orchestrator. On another interpreter/platform, build it once:
 #   python scripts/build_fast.py   (needs cargo: https://rustup.rs)
 
 # Initialize the local CCR vault

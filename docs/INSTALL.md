@@ -19,13 +19,20 @@ That is all — on Windows + CPython 3.14 x86_64. `requirements.txt` carries the
 `rapidfuzz`, `tiktoken`, `zstandard`) with the same floors the PyPI-era
 `pyproject.toml` had.
 
-### The Rust extension (`trimtok_fast`) — no Python fallback
+### The Rust extension (`trimtok_fast`)
 
-Three hot-path patterns (`is_exempt`, value-line, slot-sub) live in the
-Rust extension `trimtok/trimtok_fast`. It is **Rust-only by design: there is
-no Python fallback**. The repo vendors exactly one prebuilt binary,
-`trimtok_fast.cp314-win_amd64.pyd` (CPython 3.14, Windows x86_64). On any
-other CPython version or platform the first import fails with:
+The extension owns Rust-only implementations for the selected hot paths and the six
+ported pruner APIs: `group_directory_siblings`, `prune_unified_diff`, traceback pruning,
+test-runner pruning, search-hit grouping, and structural folding. Those APIs have no
+Python implementation fallback. Python remains the orchestrator, policy and guard layer;
+`skeleton.py` deliberately uses CPython `ast`. `trimtok/signals.py` also retains functional
+backend choices: `_BPE_PAT` when `tiktoken` is unavailable and stdlib `json` when
+`msgspec` is unavailable or rejects the input. These are not fallbacks for Rust-owned
+pruners.
+
+The repo vendors exactly one prebuilt binary, `trimtok_fast.cp314-win_amd64.pyd`
+(CPython 3.14, Windows x86_64). On another CPython version or platform the first import
+fails with:
 
 ```text
 ImportError: trimtok_fast extension missing for this CPython/platform.
@@ -155,4 +162,4 @@ plugin directory).
 | `#ref` resolves to `(expired)` | Entry cap evicted it before TTL | Raise `ccr_max_entries` (default 5000); `python -m trimtok doctor` warns with the measured retention window |
 | Store grows without bound | Nothing purges it automatically | `python -m trimtok purge --older-than <hours>` or `--max-mb` |
 | Doctor reports corrupt payloads | Legacy blob-as-text rows | `python -m trimtok purge --corrupt` |
-| `ImportError: trimtok_fast extension missing...` on import | The vendored `.pyd` is CPython 3.14 / Windows x86_64 only, and the hot patterns (`is_exempt`, value-line, slot-sub) have no Python fallback by design | Install Rust (<https://rustup.rs>) then run `python scripts/build_fast.py` — see "The Rust extension" in section 1 |
+| `ImportError: trimtok_fast extension missing...` on import | The vendored `.pyd` is CPython 3.14 / Windows x86_64 only; Rust-owned pruner APIs and selected hot paths have no Python implementation fallback | Install Rust (<https://rustup.rs>) then run `python scripts/build_fast.py` — see "The Rust extension" in section 1 |

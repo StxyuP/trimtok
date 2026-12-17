@@ -979,6 +979,1490 @@ fn prune_traceback(text: String) -> String {
 }
 
 
+// ---------------------------------------------------------------------------
+// Phase 1f: pruners.fold.fold_sections / fold_text_structure
+// ---------------------------------------------------------------------------
+//
+// Depends on `fault_line` (the t13 port of signals._compute_fault) already
+// present in this crate; everything else below is self-contained. Every name is
+// `fold_`/`FOLD_`-prefixed so this block can be pasted into lib.rs without
+// colliding with the earlier phases.
+
+const FOLD_MIN_TEXT_FOLD_RUN: usize = 4;
+const FOLD_MIN_TEXT_FOLD_RATIO: f64 = 0.12;
+const FOLD_MIN_TEXT_KEEP_RATIO: f64 = 0.15;
+const FOLD_MAX_SHAPE_SAMPLES: usize = 25;
+
+const FOLD_SECTION_MIN_LINES: i64 = 10;
+const FOLD_SECTION_HEAD_KEEP: i64 = 8;
+const FOLD_SECTION_TAIL_KEEP: i64 = 4;
+const FOLD_SECTION_KEEP_RATIO: f64 = 0.20;
+const FOLD_SECTION_HEAD_MAX_CHARS: usize = 120;
+const FOLD_MIN_TOTAL_LINES: usize = 40;
+const FOLD_MIN_SAVED: i64 = 200;
+
+const FOLD_KEEP_PREFIX: &str = "TRIMTOK_KEEP:";
+
+/// Python `\s` for str patterns is `Py_UNICODE_ISSPACE` — exactly these 29 code
+/// points. Rust's `char::is_whitespace` (and the regex crate's `\s`) excludes
+/// U+001C..U+001F, so the class is spelled out.
+const FOLD_SPACE_CLASS: &str = r"[\t\n\x0b\x0c\r \x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]";
+const FOLD_NONSPACE_CLASS: &str = r"[^\t\n\x0b\x0c\r \x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]";
+/// Python `\w` is `str.isalnum()` + `_` (categories L* and N*), NOT the regex
+/// crate's `\w`, which additionally counts marks (\p{M}) — e.g. Thai vowel signs.
+const FOLD_WORD_CLASS: &str = r"[\p{L}\p{N}_]";
+
+static FOLD_TEXT_STRUCT_RE: OnceLock<Regex> = OnceLock::new();
+static FOLD_SECTION_HEAD_RE: OnceLock<Regex> = OnceLock::new();
+
+fn fold_text_struct_re() -> &'static Regex {
+    // pruners.fold._TEXT_STRUCT_RE, applied with re.match (anchored at 0) to a
+    // line that never contains "\n", so Python's `$` is Rust's end-of-haystack.
+    FOLD_TEXT_STRUCT_RE.get_or_init(|| {
+        Regex::new(&format!(
+            concat!(
+                r"^ {{0,3}}(?:#{{1,6}}{sp}|```|~~~|\|.*\||[-*_]{{3,}}{sp}*$)",
+                r"|^(?: {{0,2}})?[A-Za-z_$][{w}.$/-]*:[ \t]*(?:{nsp}|$)",
+                r"|^{sp}{{0,3}}[A-Za-z][{w}.-]*::",
+            ),
+            sp = FOLD_SPACE_CLASS,
+            w = FOLD_WORD_CLASS,
+            nsp = FOLD_NONSPACE_CLASS,
+        ))
+        .expect("FOLD_TEXT_STRUCT_RE must compile")
+    })
+}
+
+fn fold_section_head_re() -> &'static Regex {
+    // pruners.fold._SECTION_HEAD_RE — matched against `ln.strip()`.
+    FOLD_SECTION_HEAD_RE.get_or_init(|| {
+        Regex::new(&format!(
+            r"^(?:={{3,}}|-{{3,}}|#{{2,4}}){sp}*{nsp}.{{0,110}}$",
+            sp = FOLD_SPACE_CLASS,
+            nsp = FOLD_NONSPACE_CLASS,
+        ))
+        .expect("FOLD_SECTION_HEAD_RE must compile")
+    })
+}
+
+/// Python `len()` on a str counts characters; Rust `str::len()` counts bytes.
+fn fold_char_len(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// Python `str.isspace()` / `\s` predicate.
+fn fold_is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+fn fold_strip(s: &str) -> &str {
+    s.trim_matches(fold_is_space)
+}
+
+fn fold_lstrip(s: &str) -> &str {
+    s.trim_start_matches(fold_is_space)
+}
+
+/// Port of signals.is_important: the KEEP marker wins, else the fault verdict.
+fn fold_is_important(line: &str) -> bool {
+    if line.is_empty() {
+        return false;
+    }
+    if line.starts_with(FOLD_KEEP_PREFIX) {
+        return true;
+    }
+    fault_line(line)
+}
+
+// --- minimal JSON shape parser ---------------------------------------------
+//
+// pruners.fold._json_shape calls `json.loads` and keeps only the *shape* of a
+// record, but it must still reject exactly what Python's decoder rejects — a
+// malformed line that parsed would be sampled as a shape instead of ignored.
+
+/// A decoded JSON key, held as code points rather than a `String`: Python's
+/// decoder keeps lone surrogates produced by `\uD800` escapes, which Rust
+/// strings cannot represent, and key identity plus sort order must match.
+type FoldKey = Vec<u32>;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum FoldHead {
+    Keys(Vec<FoldKey>),
+    Type(&'static str),
+    Empty,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum FoldShape {
+    Obj(Vec<FoldKey>),
+    Arr(usize, FoldHead),
+}
+
+/// Python's decoder recurses and dies with RecursionError somewhere between
+/// 15k and 20k nesting levels (stack dependent). This parser is iterative, so
+/// it needs an explicit cap; 16,000 sits inside Python's accepted range.
+const FOLD_JSON_MAX_DEPTH: usize = 16_000;
+/// CPython refuses to build an int from more than 4300 digits (ValueError),
+/// which `_json_shape` swallows into `None`.
+const FOLD_JSON_MAX_INT_DIGITS: usize = 4300;
+
+struct FoldJson<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl<'a> FoldJson<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.b.get(self.i).copied()
+    }
+
+    /// json's own whitespace set is only these four — NOT Python's `\s`.
+    fn ws(&mut self) {
+        while let Some(c) = self.peek() {
+            if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn starts_with(&self, w: &[u8]) -> bool {
+        self.b.len() >= self.i + w.len() && &self.b[self.i..self.i + w.len()] == w
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let mut v: u32 = 0;
+        for _ in 0..4 {
+            let c = self.peek()?;
+            let d = match c {
+                b'0'..=b'9' => (c - b'0') as u32,
+                b'a'..=b'f' => (c - b'a') as u32 + 10,
+                b'A'..=b'F' => (c - b'A') as u32 + 10,
+                _ => return None,
+            };
+            v = v * 16 + d;
+            self.i += 1;
+        }
+        Some(v)
+    }
+
+    /// Parse a string literal at `self.i`; returns its decoded code points.
+    fn string(&mut self) -> Option<Vec<u32>> {
+        if self.peek()? != b'"' {
+            return None;
+        }
+        self.i += 1;
+        let mut out: Vec<u32> = Vec::new();
+        loop {
+            let c = self.peek()?;
+            if c == b'"' {
+                self.i += 1;
+                return Some(out);
+            }
+            if c == b'\\' {
+                self.i += 1;
+                let e = self.peek()?;
+                self.i += 1;
+                match e {
+                    b'"' => out.push(0x22),
+                    b'\\' => out.push(0x5c),
+                    b'/' => out.push(0x2f),
+                    b'b' => out.push(0x08),
+                    b'f' => out.push(0x0c),
+                    b'n' => out.push(0x0a),
+                    b'r' => out.push(0x0d),
+                    b't' => out.push(0x09),
+                    b'u' => {
+                        let hi = self.hex4()?;
+                        if (0xd800..=0xdbff).contains(&hi)
+                            && self.b.get(self.i) == Some(&b'\\')
+                            && self.b.get(self.i + 1) == Some(&b'u')
+                        {
+                            let save = self.i;
+                            self.i += 2;
+                            match self.hex4() {
+                                Some(lo) if (0xdc00..=0xdfff).contains(&lo) => {
+                                    out.push(0x10000 + ((hi - 0xd800) << 10) + (lo - 0xdc00));
+                                }
+                                _ => {
+                                    self.i = save;
+                                    out.push(hi);
+                                }
+                            }
+                        } else {
+                            out.push(hi);
+                        }
+                    }
+                    _ => return None,
+                }
+            } else if c < 0x20 {
+                // strict mode: raw control characters are rejected
+                return None;
+            } else {
+                let len = if c < 0x80 {
+                    1
+                } else if c < 0xe0 {
+                    2
+                } else if c < 0xf0 {
+                    3
+                } else {
+                    4
+                };
+                if self.i + len > self.b.len() {
+                    return None;
+                }
+                let s = std::str::from_utf8(&self.b[self.i..self.i + len]).ok()?;
+                let ch = s.chars().next()?;
+                out.push(ch as u32);
+                self.i += len;
+            }
+        }
+    }
+
+    /// Parse a number (or NaN/Infinity); returns the Python type name.
+    fn number(&mut self) -> Option<&'static str> {
+        if self.peek()? == b'-' {
+            self.i += 1;
+            if self.starts_with(b"NaN") {
+                return None; // "-NaN" is rejected by Python's decoder
+            }
+        }
+        if self.starts_with(b"NaN") {
+            self.i += 3;
+            return Some("float");
+        }
+        if self.starts_with(b"Infinity") {
+            self.i += 8;
+            return Some("float");
+        }
+        let int_start = self.i;
+        match self.peek()? {
+            b'0' => self.i += 1,
+            b'1'..=b'9' => {
+                self.i += 1;
+                while matches!(self.peek(), Some(b'0'..=b'9')) {
+                    self.i += 1;
+                }
+            }
+            _ => return None,
+        }
+        let int_digits = self.i - int_start;
+        let mut is_float = false;
+        if self.peek() == Some(b'.') {
+            self.i += 1;
+            let fs = self.i;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+            if self.i == fs {
+                return None;
+            }
+            is_float = true;
+        }
+        if matches!(self.peek(), Some(b'e') | Some(b'E')) {
+            let save = self.i;
+            self.i += 1;
+            if matches!(self.peek(), Some(b'+') | Some(b'-')) {
+                self.i += 1;
+            }
+            let es = self.i;
+            while matches!(self.peek(), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+            if self.i == es {
+                self.i = save;
+                return None;
+            }
+            is_float = true;
+        }
+        if is_float {
+            Some("float")
+        } else {
+            if int_digits > FOLD_JSON_MAX_INT_DIGITS {
+                return None; // CPython: ValueError on >4300-digit ints
+            }
+            Some("int")
+        }
+    }
+
+    fn literal(&mut self, w: &[u8]) -> Option<&'static str> {
+        if self.starts_with(w) {
+            self.i += w.len();
+            Some("literal")
+        } else {
+            None
+        }
+    }
+
+    /// Parse one scalar token; returns its Python type name.
+    fn scalar(&mut self) -> Option<&'static str> {
+        match self.peek()? {
+            b'"' => {
+                self.string()?;
+                Some("str")
+            }
+            b't' => self.literal(b"true").map(|_| "bool"),
+            b'f' => self.literal(b"false").map(|_| "bool"),
+            b'n' => self.literal(b"null").map(|_| "NoneType"),
+            _ => self.number(),
+        }
+    }
+}
+
+struct FoldFrame {
+    is_obj: bool,
+    count: usize,
+    keys: Vec<FoldKey>,
+    capture: bool,
+}
+
+struct FoldOut {
+    head: Option<FoldHead>,
+    shape: Option<FoldShape>,
+}
+
+fn fold_sorted_keys(mut keys: Vec<FoldKey>) -> Vec<FoldKey> {
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Bookkeeping for a value that just finished parsing.
+fn fold_complete(
+    stack: &mut Vec<FoldFrame>,
+    out: &mut FoldOut,
+    top_obj: bool,
+    is_obj: bool,
+    keys: Vec<FoldKey>,
+    count: usize,
+    scalar: Option<&'static str>,
+) {
+    let depth = stack.len();
+    match stack.last_mut() {
+        Some(parent) => {
+            parent.count += 1;
+            if depth == 1 && !top_obj && parent.count == 1 {
+                out.head = Some(if is_obj {
+                    FoldHead::Keys(fold_sorted_keys(keys))
+                } else {
+                    match scalar {
+                        Some(t) => FoldHead::Type(t),
+                        None => FoldHead::Type("list"),
+                    }
+                });
+            }
+        }
+        None => {
+            out.shape = Some(if is_obj {
+                FoldShape::Obj(fold_sorted_keys(keys))
+            } else {
+                FoldShape::Arr(count, out.head.take().unwrap_or(FoldHead::Empty))
+            });
+        }
+    }
+}
+
+/// Port of `pruners.fold._json_shape`. `stripped` is the already-stripped line;
+/// `None` means "not a JSON record" (the Python original returns None too).
+fn fold_json_shape(stripped: &str) -> Option<FoldShape> {
+    let b = stripped.as_bytes();
+    let mut p = FoldJson { b, i: 0 };
+    p.ws();
+    let top_obj = match p.peek()? {
+        b'{' => true,
+        b'[' => false,
+        _ => return None,
+    };
+
+    let mut stack: Vec<FoldFrame> = Vec::new();
+    let mut out = FoldOut {
+        head: None,
+        shape: None,
+    };
+    // 0 = expect a value, 1 = after a value, 2 = expect an object key,
+    // 3 = expect the ':' that follows a key.
+    let mut state: u8 = 0;
+    let mut pending_key: FoldKey = Vec::new();
+
+    while out.shape.is_none() {
+        match state {
+            0 => {
+                p.ws();
+                let c = p.peek()?;
+                if c == b'{' || c == b'[' {
+                    if stack.len() >= FOLD_JSON_MAX_DEPTH {
+                        return None;
+                    }
+                    let is_obj = c == b'{';
+                    let capture =
+                        stack.is_empty() || (stack.len() == 1 && !top_obj && stack[0].count == 0);
+                    stack.push(FoldFrame {
+                        is_obj,
+                        count: 0,
+                        keys: Vec::new(),
+                        capture,
+                    });
+                    p.i += 1;
+                    p.ws();
+                    if is_obj {
+                        if p.peek()? == b'}' {
+                            p.i += 1;
+                            let f = stack.pop()?;
+                            fold_complete(&mut stack, &mut out, top_obj, true, f.keys, f.count, None);
+                            state = 1;
+                        } else {
+                            state = 2;
+                        }
+                    } else if p.peek()? == b']' {
+                        p.i += 1;
+                        let f = stack.pop()?;
+                        fold_complete(&mut stack, &mut out, top_obj, false, f.keys, f.count, None);
+                        state = 1;
+                    }
+                } else {
+                    let t = p.scalar()?;
+                    fold_complete(&mut stack, &mut out, top_obj, false, Vec::new(), 0, Some(t));
+                    state = 1;
+                }
+            }
+            2 => {
+                p.ws();
+                if p.peek()? != b'"' {
+                    return None;
+                }
+                pending_key = p.string()?;
+                state = 3;
+            }
+            3 => {
+                p.ws();
+                if p.peek()? != b':' {
+                    return None;
+                }
+                p.i += 1;
+                if let Some(f) = stack.last_mut() {
+                    if f.capture {
+                        f.keys.push(std::mem::take(&mut pending_key));
+                    }
+                }
+                state = 0;
+            }
+            _ => {
+                if stack.is_empty() {
+                    return None; // unreachable: shape is set when the stack empties
+                }
+                p.ws();
+                let is_obj = stack.last()?.is_obj;
+                let c = p.peek()?;
+                if is_obj {
+                    match c {
+                        b',' => {
+                            p.i += 1;
+                            state = 2;
+                        }
+                        b'}' => {
+                            p.i += 1;
+                            let f = stack.pop()?;
+                            fold_complete(&mut stack, &mut out, top_obj, true, f.keys, f.count, None);
+                            state = 1;
+                        }
+                        _ => return None,
+                    }
+                } else {
+                    match c {
+                        b',' => {
+                            p.i += 1;
+                            state = 0;
+                        }
+                        b']' => {
+                            p.i += 1;
+                            let f = stack.pop()?;
+                            fold_complete(&mut stack, &mut out, top_obj, false, f.keys, f.count, None);
+                            state = 1;
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+        }
+    }
+
+    p.ws();
+    if p.i != b.len() {
+        return None; // "Extra data"
+    }
+    out.shape
+}
+
+// --- the two ports ----------------------------------------------------------
+
+/// Port of `pruners.fold.fold_sections` (Phase 1f).
+///
+/// The Python original wraps everything in `try/except Exception: return None`,
+/// so this port is panic-free instead of catching: every slice is guarded by
+/// the same inequalities the Python code relies on, and the head/tail ranges
+/// use saturating arithmetic so an absurd `head_keep`/`tail_keep` cannot
+/// overflow.
+#[pyfunction]
+#[pyo3(signature = (text, *, head_keep = FOLD_SECTION_HEAD_KEEP, tail_keep = FOLD_SECTION_TAIL_KEEP, min_lines = FOLD_SECTION_MIN_LINES))]
+fn fold_sections(
+    text: String,
+    head_keep: i64,
+    tail_keep: i64,
+    min_lines: i64,
+) -> Option<(Vec<String>, i64, i64)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let total = lines.len();
+    if total < FOLD_MIN_TOTAL_LINES {
+        return None;
+    }
+
+    let head_re = fold_section_head_re();
+    let mut heads: Vec<usize> = Vec::new();
+    for (i, ln) in lines.iter().enumerate() {
+        if fold_char_len(ln) <= FOLD_SECTION_HEAD_MAX_CHARS && head_re.is_match(fold_strip(ln)) {
+            heads.push(i);
+        }
+    }
+    if heads.len() < 2 {
+        return None;
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    let mut omitted: i64 = 0;
+
+    for b in 0..heads.len() {
+        let start = heads[b];
+        let end = if b + 1 < heads.len() {
+            heads[b + 1]
+        } else {
+            total
+        };
+        out.push(lines[start].to_string());
+        let body_start = start + 1;
+        if body_start > end {
+            continue;
+        }
+        let n = (end - body_start) as i64;
+        if n <= min_lines {
+            for k in body_start..end {
+                out.push(lines[k].to_string());
+            }
+            continue;
+        }
+
+        let bs = body_start as i64;
+        let e = end as i64;
+        let mut keep: HashSet<i64> = HashSet::new();
+        // range(body_start, min(end, body_start + head_keep))
+        let hi = std::cmp::min(e, bs.saturating_add(head_keep));
+        let mut k = bs;
+        while k < hi {
+            keep.insert(k);
+            k += 1;
+        }
+        // range(max(body_start, end - tail_keep), end)
+        let lo = std::cmp::max(bs, e.saturating_sub(tail_keep));
+        let mut k = lo;
+        while k < e {
+            keep.insert(k);
+            k += 1;
+        }
+        for k in body_start..end {
+            if fold_is_important(lines[k]) {
+                keep.insert(k as i64);
+            }
+        }
+
+        let mut k = bs;
+        while k < e {
+            if keep.contains(&k) {
+                out.push(lines[k as usize].to_string());
+                k += 1;
+                continue;
+            }
+            let mut m = k;
+            while m < e && !keep.contains(&m) {
+                m += 1;
+            }
+            out.push(format!("[... {} lines omitted ...]", m - k));
+            omitted += m - k;
+            k = m;
+        }
+    }
+
+    if omitted <= 0 {
+        return None;
+    }
+    let new_text = out.join("\n");
+    let text_chars = fold_char_len(&text) as i64;
+    let new_chars = fold_char_len(&new_text) as i64;
+    let saved = text_chars - new_chars;
+    let keep_floor = (FOLD_SECTION_KEEP_RATIO * text_chars as f64).trunc() as i64;
+    if saved < FOLD_MIN_SAVED || new_chars < keep_floor {
+        return None;
+    }
+    Some((out, 0, omitted))
+}
+
+/// Emit a run of lines, collapsing every maximal gap not in `keep`.
+#[allow(clippy::too_many_arguments)]
+fn fold_emit_kept(
+    out: &mut Vec<String>,
+    lines: &[&str],
+    keep: &HashSet<usize>,
+    start: usize,
+    end: usize,
+    prefixes: Option<&Vec<String>>,
+    nos: Option<&Vec<i64>>,
+    use_p: bool,
+    ref_tag: &str,
+    allow_hint: bool,
+) {
+    let mut k = start;
+    while k < end {
+        if keep.contains(&k) {
+            let pfx = match prefixes {
+                Some(p) if use_p => p[k].as_str(),
+                _ => "",
+            };
+            out.push(format!("{}{}", pfx, lines[k]));
+            k += 1;
+            continue;
+        }
+        let mut m = k;
+        while m < end && !keep.contains(&m) {
+            m += 1;
+        }
+        let s: i64 = match nos {
+            Some(n) if use_p => n[k],
+            _ => k as i64 + 1,
+        };
+        let e: i64 = match nos {
+            Some(n) if use_p => n[m - 1],
+            _ => m as i64,
+        };
+        let span: i128 = e as i128 - s as i128 + 1;
+        let hint = if allow_hint {
+            format!(
+                "read_file(offset={}, limit={}) or trimtok_retrieve",
+                s, span
+            )
+        } else {
+            "trimtok_retrieve".to_string()
+        };
+        let pfx = match prefixes {
+            Some(p) if use_p => p[k].as_str(),
+            _ => "",
+        };
+        out.push(format!(
+            "{}[tt:prose L{}-L{} ({}L){} -> {}]",
+            pfx,
+            s,
+            e,
+            span,
+            ref_tag,
+            hint
+        ));
+        k = m;
+    }
+}
+
+/// Port of `pruners.fold.fold_text_structure` (Phase 1f).
+///
+/// The Python original wraps everything in `try/except Exception: return text, 0`
+/// so this port is panic-free instead of catching: `use_p` is only true when
+/// both prefix/line-number lists are exactly `total` long, so every index below
+/// is in range by construction.
+#[pyfunction]
+#[pyo3(signature = (text, r#ref = String::new(), *, line_prefixes = None, line_nos = None, allow_read_file_hint = true))]
+fn fold_text_structure(
+    text: String,
+    r#ref: String,
+    line_prefixes: Option<Vec<String>>,
+    line_nos: Option<Vec<i64>>,
+    allow_read_file_hint: bool,
+) -> (String, i64) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let total = lines.len();
+    if total < FOLD_MIN_TOTAL_LINES {
+        return (text, 0);
+    }
+
+    let use_p = match (&line_prefixes, &line_nos) {
+        (Some(p), Some(n)) => p.len() == total && n.len() == total,
+        _ => false,
+    };
+
+    // Fenced code blocks are structural, including their interiors.
+    let struct_re = fold_text_struct_re();
+    let mut structf: Vec<bool> = Vec::with_capacity(total);
+    let mut fence_char: Option<char> = None;
+    for ln in &lines {
+        let stripped = fold_lstrip(ln);
+        match fence_char {
+            Some(fc) => {
+                structf.push(true);
+                let marker = if fc == '`' { "```" } else { "~~~" };
+                if stripped.starts_with(marker) {
+                    fence_char = None;
+                }
+            }
+            None => {
+                if stripped.starts_with("```") {
+                    structf.push(true);
+                    fence_char = Some('`');
+                } else if stripped.starts_with("~~~") {
+                    structf.push(true);
+                    fence_char = Some('~');
+                } else {
+                    structf.push(struct_re.is_match(ln));
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    let ref_tag = if r#ref.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", r#ref)
+    };
+
+    let mut i = 0usize;
+    while i < total {
+        if structf[i] {
+            let pfx = match &line_prefixes {
+                Some(p) if use_p => p[i].as_str(),
+                _ => "",
+            };
+            out.push(format!("{}{}", pfx, lines[i]));
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < total && !structf[j] {
+            j += 1;
+        }
+        if j - i <= FOLD_MIN_TEXT_FOLD_RUN {
+            let keep: HashSet<usize> = (i..j).collect();
+            fold_emit_kept(
+                &mut out,
+                &lines,
+                &keep,
+                i,
+                j,
+                line_prefixes.as_ref(),
+                line_nos.as_ref(),
+                use_p,
+                &ref_tag,
+                allow_read_file_hint,
+            );
+        } else {
+            let mut keep: HashSet<usize> = HashSet::new();
+            keep.insert(i);
+            keep.insert(j - 1);
+            for k in [i + 1, i + 2] {
+                if k < j - 1 {
+                    keep.insert(k);
+                }
+            }
+            // First record of each key shape survives (dict insertion order,
+            // capped at _MAX_SHAPE_SAMPLES).
+            let mut seen: HashMap<FoldShape, ()> = HashMap::new();
+            let mut order: Vec<usize> = Vec::new();
+            for k in i..j {
+                let stripped = fold_strip(lines[k]);
+                if stripped.is_empty() {
+                    continue;
+                }
+                let first = stripped.as_bytes()[0];
+                if first != b'{' && first != b'[' {
+                    continue;
+                }
+                if let Some(sh) = fold_json_shape(stripped) {
+                    if seen.insert(sh, ()).is_none() {
+                        order.push(k);
+                    }
+                }
+            }
+            for k in order.iter().take(FOLD_MAX_SHAPE_SAMPLES) {
+                keep.insert(*k);
+            }
+            fold_emit_kept(
+                &mut out,
+                &lines,
+                &keep,
+                i,
+                j,
+                line_prefixes.as_ref(),
+                line_nos.as_ref(),
+                use_p,
+                &ref_tag,
+                allow_read_file_hint,
+            );
+        }
+        i = j;
+    }
+
+    let new_text = out.join("\n");
+    let orig_len: i64 = if use_p {
+        let mut s: i64 = 0;
+        if let Some(p) = &line_prefixes {
+            for i in 0..total {
+                s += fold_char_len(&p[i]) as i64 + fold_char_len(lines[i]) as i64 + 1;
+            }
+        }
+        s - 1
+    } else {
+        fold_char_len(&text) as i64
+    };
+    let new_chars = fold_char_len(&new_text) as i64;
+    let saved = orig_len - new_chars;
+    let ratio_floor = (FOLD_MIN_TEXT_FOLD_RATIO * orig_len as f64).trunc() as i64;
+    if saved < FOLD_MIN_SAVED || saved < ratio_floor {
+        return (text, 0);
+    }
+
+    let mut data_like: i64 = 0;
+    for ln in &lines {
+        let a = fold_lstrip(ln);
+        let b = a.trim_start_matches(|c: char| c.is_ascii_digit() || c == '|');
+        let c = fold_lstrip(b);
+        if c.starts_with('{') || c.starts_with('[') {
+            data_like += 1;
+        }
+    }
+    let keep_floor = (FOLD_MIN_TEXT_KEEP_RATIO * orig_len as f64).trunc() as i64;
+    if new_chars < keep_floor && (data_like as f64) < 0.3 * total as f64 {
+        return (text, 0);
+    }
+    (new_text, saved)
+}
+
+
+// ---------------------------------------------------------------------------
+// Phase 1c: pruners.test_runner.prune_test_runner
+// ---------------------------------------------------------------------------
+
+/// Python `re` `\s` on a str pattern = Unicode White_Space **plus**
+/// U+001C..U+001F. The `regex` crate's `\s` is plain White_Space and omits
+/// those four separators, so a test line padded with an ASCII record/group
+/// separator would classify differently. Spelled out once, reused for every
+/// `\s` / `[^\s]` in this port.
+const PY_SPACE_CLASS: &str = concat!(
+    r"[\t\n\x0b\x0c\r\x1c-\x1f ",
+    r"\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]"
+);
+const PY_NON_SPACE_CLASS: &str = concat!(
+    r"[^\t\n\x0b\x0c\r\x1c-\x1f ",
+    r"\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]"
+);
+
+/// Fewer than this many pass lines and the payload is handed back untouched.
+const MIN_PASS_LINES: usize = 8;
+
+/// Subset prefilter: every `_TEST_SUMMARY_RE` branch needs one of these
+/// literals, so absence proves no match (all are case-sensitive).
+const TEST_SUMMARY_HINTS: [&str; 5] = ["Ran ", "passed", "FAILED", "FAIL:", "ERROR:"];
+
+const PASSED_LITERAL: &str = "passed";
+
+/// `_TEST_SUMMARY_RE` line-anchored probes, in Python's tuple order.
+const SUMMARY_PROBE_LITERALS: [&str; 4] = ["Ran ", "FAILED", "FAIL:", "ERROR:"];
+
+static PASS_TEST_RE: OnceLock<Regex> = OnceLock::new();
+static RAN_PROBE_RE: OnceLock<Regex> = OnceLock::new();
+static PY_DIGIT_RE: OnceLock<Regex> = OnceLock::new();
+
+fn pass_test_re() -> &'static Regex {
+    // Python: r"^(?:[^\n]+\([^)\n]+\)\s+\.\.\.\s+ok"
+    //         r"|[^\n]+::[^\s]+\s+PASSED(?:\s+\[\s*\d+%\])?)\s*$"
+    // Used via `.match(line.rstrip("\r"))` on a line that came out of
+    // text.split("\n"), so it never contains a newline: Python's `$` (end, or
+    // before a trailing \n) and Rust's `$` (end of haystack) coincide, and no
+    // `(?m)` is wanted on either side.
+    PASS_TEST_RE.get_or_init(|| {
+        let s = PY_SPACE_CLASS;
+        let ns = PY_NON_SPACE_CLASS;
+        Regex::new(&format!(
+            r"^(?:[^\n]+\([^)\n]+\){s}+\.\.\.{s}+ok|[^\n]+::{ns}+{s}+PASSED(?:{s}+\[{s}*\d+%\])?){s}*$"
+        ))
+        .expect("PASS_TEST_RE must compile")
+    })
+}
+
+fn ran_probe_re() -> &'static Regex {
+    // Python probe: r"^Ran \d+ tests? in " with re.M, applied as
+    // `probe.match(text, i)`. The MULTILINE `^` is re-checked by hand in
+    // summary_probe_at, so this copy is anchored to the sliced remainder.
+    RAN_PROBE_RE
+        .get_or_init(|| Regex::new(r"^Ran \d+ tests? in ").expect("RAN_PROBE_RE must compile"))
+}
+
+fn py_digit_re() -> &'static Regex {
+    // Python str `\d` is exactly Unicode Nd (verified over all code points),
+    // which is also what the regex crate's `\d` matches.
+    PY_DIGIT_RE.get_or_init(|| Regex::new(r"\d").expect("PY_DIGIT_RE must compile"))
+}
+
+/// True when `ch` is a Unicode decimal digit (Python `\d`).
+fn py_digit(ch: char) -> bool {
+    let mut buf = [0u8; 4];
+    py_digit_re().is_match(ch.encode_utf8(&mut buf))
+}
+
+/// Port of `signals.is_important`: empty is never important, a
+/// `TRIMTOK_KEEP:` prefix always is, otherwise the fault verdict decides.
+fn important_line(line: &str) -> bool {
+    if line.is_empty() {
+        return false;
+    }
+    if line.starts_with("TRIMTOK_KEEP:") {
+        return true;
+    }
+    fault_line(line)
+}
+
+/// Port of `test_runner._passed_summary_at`: true when `\b\d+ passed\b`
+/// matches with its literal starting at byte offset `i`.
+///
+/// The Python original walks *character* indices; every offset used here is a
+/// byte offset produced by searching an ASCII literal, so it always lands on a
+/// char boundary and `chars().rev()` steps back one code point at a time —
+/// exactly what `text[j]` does in Python.
+fn passed_summary_at(text: &str, i: usize) -> bool {
+    let before = match text.get(..i) {
+        Some(b) => b,
+        None => return false,
+    };
+    let mut it = before.chars().rev();
+    // j = i - 1: the single space the pattern requires before the literal.
+    if it.next() != Some(' ') {
+        return false;
+    }
+    let mut digits = 0usize;
+    let mut prev: Option<char> = None;
+    for c in it {
+        if py_digit(c) {
+            digits += 1;
+        } else {
+            prev = Some(c);
+            break;
+        }
+    }
+    // digits == 0 -> no `\d+`; a word char before the run -> no `\b`.
+    if digits == 0 || prev.is_some_and(py_word) {
+        return false;
+    }
+    // `\b` after the literal: end of text counts as a boundary.
+    match text.get(i + PASSED_LITERAL.len()..).and_then(|t| t.chars().next()) {
+        None => true,
+        Some(c) => !py_word(c),
+    }
+}
+
+/// One `_SUMMARY_LINE_PROBES` entry evaluated at byte offset `i`, where
+/// `text[i..]` is known to start with `literal`.
+///
+/// Python calls `probe.match(text, i)` on a `re.M` pattern, so the `^` still
+/// has to hold at `i`: `i == 0` or the preceding character is a newline.
+/// U+000A never occurs inside a multibyte UTF-8 sequence, so comparing the raw
+/// preceding byte is exact.
+fn summary_probe_at(text: &str, i: usize, literal: &str) -> bool {
+    if i != 0 && text.as_bytes()[i - 1] != b'\n' {
+        return false;
+    }
+    let rest = match text.get(i..) {
+        Some(r) => r,
+        None => return false,
+    };
+    match literal {
+        "Ran " => ran_probe_re().is_match(rest),
+        // `^FAILED\b`: 'D' is a word char, so the boundary needs a non-word
+        // char (or end of text) next. Rust's `\b` would use the crate's `\w`,
+        // which counts marks as word chars; Python's does not.
+        "FAILED" => match rest.get(literal.len()..).and_then(|t| t.chars().next()) {
+            None => true,
+            Some(c) => !py_word(c),
+        },
+        // `^FAIL:` / `^ERROR:` — the literal already satisfies the pattern.
+        _ => true,
+    }
+}
+
+/// Port of `test_runner._has_test_summary`: true when `_TEST_SUMMARY_RE`
+/// matches `text`, probing hint occurrences instead of sweeping the whole
+/// string. Python's `text.find(literal, i + 1)` advances by one *character*;
+/// `i` is the start of an ASCII literal, so `i + 1` is again a char boundary.
+fn has_test_summary_str(text: &str) -> bool {
+    for literal in SUMMARY_PROBE_LITERALS {
+        let mut start = 0usize;
+        while let Some(p) = text.get(start..).and_then(|t| t.find(literal)) {
+            let i = start + p;
+            if summary_probe_at(text, i, literal) {
+                return true;
+            }
+            start = i + 1;
+        }
+    }
+    let mut start = 0usize;
+    while let Some(p) = text.get(start..).and_then(|t| t.find(PASSED_LITERAL)) {
+        let i = start + p;
+        if passed_summary_at(text, i) {
+            return true;
+        }
+        start = i + PASSED_LITERAL.len();
+    }
+    false
+}
+
+/// Port of `pruners.test_runner.prune_test_runner` (Phase 1c).
+///
+/// The Python original wraps everything in `try/except Exception: return text, 0`,
+/// so this port stays panic-free instead of catching: every slice is taken
+/// through `str::get`, and a payload that cannot be decoded as UTF-8 (lone
+/// surrogates) is handed straight back, matching the source function's
+/// fail-open return behavior for payloads that cannot cross the UTF-8 boundary.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn prune_test_runner(
+    text: &Bound<'_, pyo3::types::PyString>,
+) -> PyResult<(Py<pyo3::types::PyString>, usize)> {
+    let py = text.py();
+    let src = match text.to_str() {
+        Ok(s) => s,
+        Err(_) => return Ok((text.clone().unbind(), 0)),
+    };
+
+    if src.is_empty() || !TEST_SUMMARY_HINTS.iter().any(|h| src.contains(h)) {
+        return Ok((text.clone().unbind(), 0));
+    }
+    if !has_test_summary_str(src) {
+        return Ok((text.clone().unbind(), 0));
+    }
+
+    let lines: Vec<&str> = src.split('\n').collect();
+    let n = lines.len();
+    let mut is_pass: Vec<bool> = vec![false; n];
+    let mut pass_count = 0usize;
+    for (idx, ln) in lines.iter().enumerate() {
+        // The regex sees the CR-stripped line; is_important sees the raw one.
+        let stripped = ln.trim_end_matches('\r');
+        if pass_test_re().is_match(stripped) && !important_line(ln) {
+            is_pass[idx] = true;
+            pass_count += 1;
+        }
+    }
+    if pass_count < MIN_PASS_LINES {
+        return Ok((text.clone().unbind(), 0));
+    }
+
+    let mut out: Vec<String> = Vec::with_capacity(n);
+    let mut i = 0usize;
+    while i < n {
+        if !is_pass[i] {
+            out.push(lines[i].to_string());
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < n && is_pass[j] {
+            j += 1;
+        }
+        out.push(format!("[tt:tests {} passed folded]", j - i));
+        i = j;
+    }
+
+    let res = out.join("\n");
+    if char_len(&res) >= char_len(src) {
+        return Ok((text.clone().unbind(), 0));
+    }
+    Ok((pyo3::types::PyString::new(py, &res).unbind(), pass_count))
+}
+
+
+// ---------------------------------------------------------------------------
+// Phase 1e: pruners.search (looks_search_shaped / group_search_hits)
+// ---------------------------------------------------------------------------
+
+const SEARCH_MIN_LINES: usize = 12;
+const SEARCH_MIN_HITS: usize = 10;
+const SEARCH_MIN_PATHS: usize = 2;
+const SEARCH_HIT_FRACTION: f64 = 0.6;
+const SEARCH_KEEP_ALL: usize = 3;
+const SEARCH_MIN_RUN: usize = 2;
+const SEARCH_MAX_DEFS: usize = 2;
+
+/// Python `\s`: Unicode White_Space plus U+001C..U+001F (the `regex` crate's
+/// `\s` omits those four separators).
+const SEARCH_PY_SPACE_INNER: &str = r"\t\n\x0b\x0c\r \x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}";
+
+static SEARCH_HIT_RE: OnceLock<Regex> = OnceLock::new();
+static SEARCH_PATH_LINE_RE: OnceLock<Regex> = OnceLock::new();
+static SEARCH_INDENT_HIT_RE: OnceLock<Regex> = OnceLock::new();
+static SEARCH_DEF_RE: OnceLock<Regex> = OnceLock::new();
+
+fn search_hit_re() -> &'static Regex {
+    // Python `\w` is str.isalnum() + "_" (L*, N*, underscore) — NOT the regex
+    // crate's `\w`, which also counts marks (Mn/Mc/Me) as word chars.
+    SEARCH_HIT_RE
+        .get_or_init(|| {
+            Regex::new(r"^([\p{L}\p{N}_./\\~$@+:-]+?):(\d+):(.*)$")
+                .expect("SEARCH_HIT_RE must compile")
+        })
+}
+
+fn search_path_line_re() -> &'static Regex {
+    SEARCH_PATH_LINE_RE
+        .get_or_init(|| {
+            Regex::new(&format!(
+                r#"^(?:[A-Za-z]:[/\\]|/|[a-zA-Z0-9_.-]+[/\\])[^{}:*?"<>|]+\.[a-zA-Z0-9_]+$"#,
+                SEARCH_PY_SPACE_INNER
+            ))
+            .expect("SEARCH_PATH_LINE_RE must compile")
+        })
+}
+
+fn search_indent_hit_re() -> &'static Regex {
+    SEARCH_INDENT_HIT_RE
+        .get_or_init(|| {
+            Regex::new(&format!(
+                r"^[{}]*(\d+):[{}]*(.*)$",
+                SEARCH_PY_SPACE_INNER, SEARCH_PY_SPACE_INNER
+            ))
+            .expect("SEARCH_INDENT_HIT_RE must compile")
+        })
+}
+
+fn search_def_re() -> &'static Regex {
+    SEARCH_DEF_RE
+        .get_or_init(|| {
+            Regex::new(&format!(
+                r"^[{}]*(?:async[{}]+)?(?:def|class|func(?:tion)?|fn)[{}]+([A-Za-z_$][\p{{L}}\p{{N}}_$]*)",
+                SEARCH_PY_SPACE_INNER, SEARCH_PY_SPACE_INNER, SEARCH_PY_SPACE_INNER
+            ))
+            .expect("SEARCH_DEF_RE must compile")
+        })
+}
+
+/// Python `int(s)` rendered back as a decimal string: leading zeros dropped.
+fn search_norm_int(s: &str) -> String {
+    let t = s.trim_start_matches('0');
+    if t.is_empty() {
+        "0".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+fn looks_search_shaped_str(text: &str) -> bool {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .filter(|ln| !ln.trim_matches(py_is_space).is_empty())
+        .collect();
+    if lines.len() < SEARCH_MIN_LINES {
+        return false;
+    }
+    let hit_re = search_hit_re();
+    let path_re = search_path_line_re();
+    let indent_re = search_indent_hit_re();
+    let mut hits = 0usize;
+    let mut paths: HashSet<&str> = HashSet::new();
+    let mut active_path: Option<&str> = None;
+    for ln in &lines {
+        if let Some(c) = hit_re.captures(ln) {
+            hits += 1;
+            if let Some(g) = c.get(1) {
+                paths.insert(g.as_str());
+            }
+            active_path = None;
+            continue;
+        }
+        if path_re.is_match(ln) {
+            active_path = Some(ln);
+            continue;
+        }
+        if active_path.is_some() && indent_re.is_match(ln) {
+            hits += 1;
+            if let Some(p) = active_path {
+                paths.insert(p);
+            }
+            continue;
+        }
+        active_path = None;
+    }
+    if hits < SEARCH_MIN_HITS || (paths.len() < SEARCH_MIN_PATHS && hits < 15) {
+        return false;
+    }
+    (hits as f64) / (lines.len() as f64) >= SEARCH_HIT_FRACTION
+}
+
+struct SearchHit {
+    lineno: String,
+    text: String,
+    raw: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_flush_seg(
+    out: &mut Vec<String>,
+    seg_path: &mut Option<String>,
+    seg_had_header: &mut bool,
+    seg_hits: &mut Vec<SearchHit>,
+    owner: &str,
+    deadline: Option<&Bound<'_, pyo3::types::PyAny>>,
+) -> PyResult<()> {
+    if let Some(p) = seg_path.take() {
+        let rendered = search_render_segment(&p, seg_hits, owner, deadline, *seg_had_header)?;
+        out.extend(rendered);
+    }
+    *seg_had_header = false;
+    seg_hits.clear();
+    Ok(())
+}
+
+fn search_flush_run(
+    out: &mut Vec<String>,
+    raw: &[String],
+    run: &mut Vec<usize>,
+    owner: &str,
+    folded_any: &mut bool,
+) {
+    if run.is_empty() {
+        return;
+    }
+    if run.len() >= SEARCH_MIN_RUN {
+        out.push(format!("[@#{}x{}]", owner, run.len()));
+        *folded_any = true;
+    } else {
+        for k in run.iter() {
+            out.push(raw[*k].clone());
+        }
+    }
+    run.clear();
+}
+
+fn search_render_segment(
+    path: &str,
+    hits: &[SearchHit],
+    owner: &str,
+    deadline: Option<&Bound<'_, pyo3::types::PyAny>>,
+    had_header: bool,
+) -> PyResult<Vec<String>> {
+    let raw: Vec<String> = hits.iter().map(|h| h.raw.clone()).collect();
+    let n = hits.len();
+    if n <= SEARCH_KEEP_ALL {
+        let mut o: Vec<String> = Vec::new();
+        if had_header {
+            o.push(path.to_string());
+        }
+        o.extend(raw);
+        return Ok(o);
+    }
+    let mut keep: HashSet<usize> = HashSet::new();
+    keep.insert(0);
+    if n > 0 {
+        keep.insert(n - 1);
+    }
+    // `_fault_batch(raw)` — the t13 Rust verdict port, called in-process.
+    let fault_flags = fault_batch(raw.clone());
+    for (i, line) in raw.iter().enumerate() {
+        if line.starts_with("TRIMTOK_KEEP:") || fault_flags.get(i).copied().unwrap_or(false) {
+            keep.insert(i);
+        }
+    }
+    let mut defs: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut total_defs = 0usize;
+    let def_re = search_def_re();
+    for h in hits {
+        if let Some(c) = def_re.captures(&h.text) {
+            total_defs += 1;
+            if let Some(g) = c.get(1) {
+                let name = g.as_str().to_string();
+                if !seen.contains(&name) && defs.len() < SEARCH_MAX_DEFS {
+                    seen.insert(name.clone());
+                    defs.push(format!("{}@L{}", name, h.lineno));
+                }
+            }
+        }
+    }
+    let mut header = format!("=== {} ({} hits)", path, n);
+    if !defs.is_empty() {
+        let extra = total_defs - defs.len();
+        header.push_str(" [defs: ");
+        header.push_str(&defs.join(" "));
+        if extra > 0 {
+            header.push_str(&format!(" \u{2026}+{}", extra));
+        }
+        header.push(']');
+    }
+    header.push_str(" ===");
+
+    let mut out: Vec<String> = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    let mut folded_any = false;
+
+    for i in 0..n {
+        if let Some(d) = deadline {
+            if (i & 255) == 0 {
+                d.call_method0("check")?;
+            }
+        }
+        if keep.contains(&i) {
+            search_flush_run(&mut out, &raw, &mut run, owner, &mut folded_any);
+            out.push(raw[i].clone());
+        } else {
+            run.push(i);
+        }
+    }
+    search_flush_run(&mut out, &raw, &mut run, owner, &mut folded_any);
+
+    if !folded_any {
+        let mut o: Vec<String> = Vec::new();
+        if had_header {
+            o.push(path.to_string());
+        }
+        o.extend(raw);
+        return Ok(o);
+    }
+    let mut res: Vec<String> = vec![header];
+    res.extend(out);
+    Ok(res)
+}
+
+fn group_search_hits_impl(
+    text: &str,
+    owner: Option<&str>,
+    deadline: Option<&Bound<'_, pyo3::types::PyAny>>,
+) -> PyResult<Option<(String, i64)>> {
+    if !looks_search_shaped_str(text) {
+        return Ok(None);
+    }
+    let owner_s = owner.unwrap_or("");
+    let lines: Vec<&str> = text.split('\n').collect();
+    let hit_re = search_hit_re();
+    let path_re = search_path_line_re();
+    let indent_re = search_indent_hit_re();
+    let mut out: Vec<String> = Vec::new();
+    let mut seg_path: Option<String> = None;
+    let mut seg_had_header = false;
+    let mut seg_hits: Vec<SearchHit> = Vec::new();
+
+    for ln in lines {
+        if let Some(c) = hit_re.captures(ln) {
+            let path = c.get(1).map(|g| g.as_str().to_string()).unwrap_or_default();
+            if let Some(sp) = &seg_path {
+                if sp != &path {
+                    search_flush_seg(
+                        &mut out,
+                        &mut seg_path,
+                        &mut seg_had_header,
+                        &mut seg_hits,
+                        owner_s,
+                        deadline,
+                    )?;
+                }
+            }
+            seg_path = Some(path);
+            let lineno = c.get(2).map(|g| search_norm_int(g.as_str())).unwrap_or_default();
+            let textpart = c.get(3).map(|g| g.as_str().to_string()).unwrap_or_default();
+            seg_hits.push(SearchHit {
+                lineno,
+                text: textpart,
+                raw: ln.to_string(),
+            });
+            continue;
+        }
+        if path_re.is_match(ln) {
+            search_flush_seg(
+                &mut out,
+                &mut seg_path,
+                &mut seg_had_header,
+                &mut seg_hits,
+                owner_s,
+                deadline,
+            )?;
+            seg_path = Some(ln.to_string());
+            seg_had_header = true;
+            continue;
+        }
+        if seg_path.is_some() {
+            if let Some(c) = indent_re.captures(ln) {
+                let lineno = c.get(1).map(|g| search_norm_int(g.as_str())).unwrap_or_default();
+                let textpart = c.get(2).map(|g| g.as_str().to_string()).unwrap_or_default();
+                seg_hits.push(SearchHit {
+                    lineno,
+                    text: textpart,
+                    raw: ln.to_string(),
+                });
+                continue;
+            }
+        }
+        search_flush_seg(
+            &mut out,
+            &mut seg_path,
+            &mut seg_had_header,
+            &mut seg_hits,
+            owner_s,
+            deadline,
+        )?;
+        out.push(ln.to_string());
+    }
+    search_flush_seg(
+        &mut out,
+        &mut seg_path,
+        &mut seg_had_header,
+        &mut seg_hits,
+        owner_s,
+        deadline,
+    )?;
+
+    let new_text = out.join("\n");
+    let saved = char_len(text) as i64 - char_len(&new_text) as i64;
+    if saved <= 0 {
+        return Ok(None);
+    }
+    Ok(Some((new_text, saved)))
+}
+
+/// Port of `pruners.search.looks_search_shaped` (Phase 1e).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn looks_search_shaped(text: &Bound<'_, pyo3::types::PyString>) -> bool {
+    match text.to_str() {
+        Ok(s) => looks_search_shaped_str(s),
+        // Lone surrogates cannot cross into Rust; Python's `except: return False`.
+        Err(_) => false,
+    }
+}
+
+/// Port of `pruners.search.group_search_hits` (Phase 1e).
+#[pyfunction]
+#[pyo3(signature = (text, owner = None, deadline = None))]
+fn group_search_hits(
+    py: Python<'_>,
+    text: &Bound<'_, pyo3::types::PyString>,
+    owner: Option<String>,
+    deadline: Option<&Bound<'_, pyo3::types::PyAny>>,
+) -> PyResult<(Py<pyo3::types::PyString>, i64)> {
+    let src = match text.to_str() {
+        Ok(s) => s,
+        Err(_) => return Ok((text.clone().unbind(), 0)),
+    };
+    match group_search_hits_impl(src, owner.as_deref(), deadline) {
+        Ok(Some((new_text, saved))) => {
+            Ok((pyo3::types::PyString::new(py, &new_text).unbind(), saved))
+        }
+        Ok(None) => Ok((text.clone().unbind(), 0)),
+        // Python wraps the whole body in `except Exception: return text, 0` —
+        // a deadline TimeoutError lands here too.
+        Err(_) => Ok((text.clone().unbind(), 0)),
+    }
+}
+
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -997,5 +2481,10 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(prune_python_traceback, m)?)?;
     m.add_function(wrap_pyfunction!(prune_js_traceback, m)?)?;
     m.add_function(wrap_pyfunction!(prune_traceback, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_sections, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_text_structure, m)?)?;
+    m.add_function(wrap_pyfunction!(prune_test_runner, m)?)?;
+    m.add_function(wrap_pyfunction!(looks_search_shaped, m)?)?;
+    m.add_function(wrap_pyfunction!(group_search_hits, m)?)?;
     Ok(())
 }

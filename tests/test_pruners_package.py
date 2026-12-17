@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import ast
 import random
+import re
 from pathlib import Path
 
 from trimtok import guard, pruners
-from trimtok.pruners import test_runner as tr
+from trimtok.pruners.test_runner import prune_test_runner
 
 PKG = Path(pruners.__file__).parent
+_TEST_SUMMARY_RE = re.compile(
+    r"(?:^Ran \d+ tests? in |\b\d+ passed\b|^FAILED\b|^FAIL:|^ERROR:)", re.M
+)
 MODULES = ("diff", "traceback", "search", "skeleton", "fold", "listing", "test_runner")
 PUBLIC = (
     "fold_sections",
@@ -81,13 +85,8 @@ def test_stub_emitting_modules_declare_the_escape_hatch() -> None:
             )
 
 
-def test_has_test_summary_matches_its_spec_regex() -> None:
-    """_has_test_summary replaces a full-text regex sweep; prove the two agree.
-
-    _TEST_SUMMARY_RE stays in the module as the specification. This covers the
-    hand-rolled ``\\b\\d+ passed\\b`` scan (word boundaries, Unicode digits,
-    non-anchored "passed") and the anchored probes.
-    """
+def test_prune_test_runner_summary_gate_matches_spec_regex() -> None:
+    """Check the Rust pruning gate against the regex specification."""
     explicit = [
         "3 passed",
         "a3 passed",
@@ -112,8 +111,11 @@ def test_has_test_summary_matches_its_spec_regex() -> None:
         "Ranx 3 tests in 1s",
         "",
     ]
+    passes = "\n".join(f"tests/test_x.py::test_{i} PASSED" for i in range(8))
     for text in explicit:
-        assert tr._has_test_summary(text) == bool(tr._TEST_SUMMARY_RE.search(text)), repr(text)
+        payload = f"{passes}\n{text}"
+        expected = 8 if _TEST_SUMMARY_RE.search(text) else 0
+        assert prune_test_runner(payload)[1] == expected, repr(text)
 
     fragments = explicit + [
         "Ran 12 tests in 0.31s",
@@ -134,4 +136,6 @@ def test_has_test_summary_matches_its_spec_regex() -> None:
     rng = random.Random(20261216)
     for _ in range(20_000):
         text = "".join(rng.choice(fragments) for _ in range(rng.randint(1, 6)))
-        assert tr._has_test_summary(text) == bool(tr._TEST_SUMMARY_RE.search(text)), repr(text)
+        payload = f"{passes}\n{text}"
+        expected = 8 if _TEST_SUMMARY_RE.search(text) else 0
+        assert prune_test_runner(payload)[1] == expected, repr(text)

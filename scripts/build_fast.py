@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""Build the trimtok_fast Rust extension into trimtok/ for this interpreter.
+"""Build trimtok_fast for this interpreter.
 
-trimtok is Rust-only for the hot paths: is_exempt / value-line / slot-sub, the
-normalize / fault-signature / fuzzy / fault batches, and every pruner ported so
-far (see rust/PORT_PLAN.md). There is no Python fallback: if the vendored
-.pyd/.so for your
-CPython x.y x platform is missing, run this script (needs a Rust toolchain:
-https://rustup.rs), then import works. The output name follows
-sysconfig EXT_SUFFIX (e.g. trimtok_fast.cp314-win_amd64.pyd on Windows,
-trimtok_fast.cpython-314-x86_64-linux-gnu.so on Linux).
+Rust owns selected hot-path batches and six pruner APIs; see rust/PORT_PLAN.md.
+Those APIs have no Python implementation fallback. Other pipeline layers remain
+Python. If the vendored extension is missing or ABI-mismatched, build it here
+(needs Rust: https://rustup.rs). Output follows sysconfig EXT_SUFFIX.
 """
 
 from __future__ import annotations
