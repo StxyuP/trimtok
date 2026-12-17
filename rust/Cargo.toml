@@ -1,5 +1,5 @@
 [workspace]
-members = ["trimtok-core", "trimtok_fast"]
+members = ["trimtok-core", "trimtok_fast", "trimtok-hook"]
 resolver = "2"
 
 # Release profile lives at the workspace root: cargo ignores `[profile.*]` in

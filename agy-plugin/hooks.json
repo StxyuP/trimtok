@@ -3,7 +3,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python scripts/agy_pre_invocation.py",
+        "command": "bin/trimtok-hook pre-invocation",
         "timeout": 5
       }
     ],
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python scripts/agy_pre_tool_use.py",
+            "command": "bin/trimtok-hook pre-tool-use",
             "timeout": 15
           }
         ]

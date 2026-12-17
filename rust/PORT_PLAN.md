@@ -127,6 +127,16 @@ with `PYO3_PYTHON=sys.executable`. `cargo tree -p trimtok-core` shows regex only
 Gate 32/32; suite 400 passed, 1 skipped. `Config`/`Engine`/`TtError` are deferred to
 Phase 4 (the CLI is their first real consumer).
 
+## Phase 4a — AGY hook binary (done)
+
+`rust/trimtok-hook` (std + serde_json + regex, no pyo3) implements `pre-invocation` and
+`pre-tool-use`; `agy-plugin/hooks.json` runs `bin/trimtok-hook` for those two entries and keeps
+`python scripts/agy_pre_read_gate.py` until CCR is in Rust. Oracle `rust/hook-parity/check.py`:
+59 scenarios / 166 payloads, `166/166 identical`; `--quick` (every 6th scenario, 8 s) runs in
+pytest. Wall time: pre-invocation 269 -> 31 ms, pre-tool-use 278 -> 32 ms (best of 5).
+Remaining for Phase 4: the `trimtok-cli` verbs and the read gate, both blocked on CCR in Rust
+(Phase 5).
+
 ## Decisions and remaining scope
 
 The engine question is closed: use explicit guard-character/scanner rewrites on the plain

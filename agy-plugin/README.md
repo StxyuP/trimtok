@@ -7,9 +7,9 @@ hooks instead of going through the CLI by hand.
 
 | Lever | Deterministic? | What happens |
 | --- | --- | --- |
-| `PreInvocation` context & cache guard (`agy_pre_invocation.py`) | **yes** | Emits 0-model-token UI tips (`user_markdown`) at 100k/160k context, 4m–5m cache-TTL pre-warning, and >=5m cold-cache alerts; auto-rearms after `/compact` |
+| `PreInvocation` context & cache guard (`bin/trimtok-hook pre-invocation`, port of `agy_pre_invocation.py`) | **yes** | Emits 0-model-token UI tips (`user_markdown`) at 100k/160k context, 4m–5m cache-TTL pre-warning, and >=5m cold-cache alerts; auto-rearms after `/compact` |
 | `PreToolUse` read gate (`agy_pre_read_gate.py`) | **yes** | Full-res Vision/media bypass; lockfile & giant single-line (>20 KB) CCR gates; contiguous-union & sub-slice read dedupe; whole-file Auto-Skeleton (code + Markdown/JSON/YAML/TOML) with CCR ref |
-| `PreToolUse` router (`agy_pre_tool_use.py`) | **yes** | Cross-platform `run_command` compression wrapper; write-invalidation, `[tt:...]` stub write-back guard, and prefix-edit cache guard (>=80k); search dedupe; `read_board` default cap (`limit=25`); idempotent subagent budget rule |
+| `PreToolUse` router (`bin/trimtok-hook pre-tool-use`, port of `agy_pre_tool_use.py`) | **yes** | Cross-platform `run_command` compression wrapper; write-invalidation, `[tt:...]` stub write-back guard, and prefix-edit cache guard (>=80k); search dedupe; `read_board` default cap (`limit=25`); idempotent subagent budget rule |
 | `skills/trimtok-compress` | model-driven | Teaches the agent to compress big files / tool results first and pull the raw text back from CCR only when needed |
 
 Antigravity hooks cannot rewrite a tool result *after* it ran (`PostToolUse`
@@ -27,6 +27,12 @@ agy plugin list
 The compressor core is the `trimtok` package/CLI (`python -m trimtok` from a
 git clone; see `docs/INSTALL.md`); this plugin only adds the Antigravity
 lifecycle hooks below.
+
+Build the native hook binary before installing: `python scripts/build_hook.py`
+(needs Rust) copies it to `agy-plugin/bin/trimtok-hook.exe` on Windows
+(`bin/trimtok-hook` elsewhere); `hooks.json` runs `bin/trimtok-hook
+pre-invocation` and `bin/trimtok-hook pre-tool-use` with paths relative to the
+plugin directory, while the read gate stays on `python scripts/agy_pre_read_gate.py`.
 
 ## Verify it is working
 
