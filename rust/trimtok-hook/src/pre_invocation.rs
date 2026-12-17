@@ -64,7 +64,8 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
     let prewarn_secs = env_int("TRIMTOK_AGY_CACHE_PREWARN_SECS", 240, 0);
     let ttl_secs = env_int("TRIMTOK_AGY_CACHE_TTL_SECS", 300, 1);
 
-    let (ctx_tokens, model_from_log, last_ts) = read_latest_context_tokens(&transcript_path, &conv_id);
+    let (ctx_tokens, model_from_log, last_ts) =
+        read_latest_context_tokens(&transcript_path, &conv_id);
     if ctx_tokens <= 0 {
         return json!({});
     }
@@ -81,9 +82,15 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
         let _lock = FileLock::acquire(std::path::Path::new(&lock_path));
         let mut state = parse_conv_state(&load_json_dict(&cpath));
         let mut dirty = check_and_rearm_compaction(&mut state, ctx_tokens, &ALL_THRESHOLDS);
-        let last_notified = state.get("threshold").map(|v| py_int_value(Some(v))).unwrap_or(0);
+        let last_notified = state
+            .get("threshold")
+            .map(|v| py_int_value(Some(v)))
+            .unwrap_or(0);
 
-        let last_ctx = state.get("last_ctx").map(|v| py_int_value(Some(v))).unwrap_or(0);
+        let last_ctx = state
+            .get("last_ctx")
+            .map(|v| py_int_value(Some(v)))
+            .unwrap_or(0);
         if ctx_tokens != last_ctx {
             state.insert("last_ctx".into(), json!(ctx_tokens));
             dirty = true;

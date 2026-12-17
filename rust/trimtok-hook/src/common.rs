@@ -76,7 +76,11 @@ pub fn py_int_str(text: &str) -> Option<i64> {
             prev_underscore = false;
         } else if b == b'_' {
             // Python only allows a single underscore between two digits.
-            if digits.is_empty() || prev_underscore || i + 1 >= bytes.len() || !bytes[i + 1].is_ascii_digit() {
+            if digits.is_empty()
+                || prev_underscore
+                || i + 1 >= bytes.len()
+                || !bytes[i + 1].is_ascii_digit()
+            {
                 return None;
             }
             prev_underscore = true;
@@ -169,7 +173,8 @@ pub fn py_splitlines(text: &str) -> Vec<String> {
                 }
                 out.push(std::mem::take(&mut cur));
             }
-            '\n' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}' => {
+            '\n' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}'
+            | '\u{2029}' => {
                 out.push(std::mem::take(&mut cur));
             }
             _ => cur.push(c),
@@ -200,7 +205,9 @@ pub fn env_raw(name: &str) -> Option<String> {
 }
 
 pub fn env_bool(name: &str, default: bool) -> bool {
-    let Some(raw) = env_raw(name) else { return default };
+    let Some(raw) = env_raw(name) else {
+        return default;
+    };
     let low = py_strip(&raw).to_lowercase();
     match low.as_str() {
         "1" | "true" | "yes" | "on" => true,
@@ -210,7 +217,9 @@ pub fn env_bool(name: &str, default: bool) -> bool {
 }
 
 pub fn env_int(name: &str, default: i64, min_val: i64) -> i64 {
-    let Some(raw) = env_raw(name) else { return default };
+    let Some(raw) = env_raw(name) else {
+        return default;
+    };
     let t = py_strip(&raw);
     if t.is_empty() {
         return default;
@@ -321,7 +330,9 @@ pub fn py_dirname(path: &str) -> String {
     };
     let head = &trimmed[..=idx];
     let bare_root = head.chars().all(|c| seps.contains(&c))
-        || (head.len() == 3 && head.as_bytes()[1] == b':' && seps.contains(&head.chars().nth(2).unwrap()));
+        || (head.len() == 3
+            && head.as_bytes()[1] == b':'
+            && seps.contains(&head.chars().nth(2).unwrap()));
     if bare_root {
         head.to_string()
     } else {
@@ -362,8 +373,7 @@ fn normpath_win(path: &str) -> String {
     let p = path.replace('/', "\\");
     let bytes = p.as_bytes();
     // Root: UNC, drive-absolute, drive-relative, bare separator, or nothing.
-    let (root, rest): (String, &str) = if p.starts_with("\\\\") {
-        let body = &p[2..];
+    let (root, rest): (String, &str) = if let Some(body) = p.strip_prefix("\\\\") {
         let mut it = body.splitn(3, '\\');
         let server = it.next().unwrap_or("");
         let share = it.next().unwrap_or("");
@@ -374,7 +384,11 @@ fn normpath_win(path: &str) -> String {
             format!("\\\\{}\\{}", server, share)
         };
         (root, rest)
-    } else if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+    } else if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'\\'
+    {
         (format!("{}:\\", &p[..1]), &p[3..])
     } else if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         (p[..2].to_string(), &p[2..])
@@ -440,7 +454,7 @@ pub fn py_abspath(path: &str) -> String {
         return normpath_win(&format!("{}{}", drive, p));
     }
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        let same_drive = cwd.len() >= 1 && cwd.as_bytes()[0].eq_ignore_ascii_case(&b[0]);
+        let same_drive = !cwd.is_empty() && cwd.as_bytes()[0].eq_ignore_ascii_case(&b[0]);
         if !same_drive {
             return normpath_win(&p);
         }
@@ -633,7 +647,8 @@ const K256: [u32; 64] = [
 
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
     ];
     let mut msg = data.to_vec();
     let bit_len = (data.len() as u64).wrapping_mul(8);
@@ -711,7 +726,9 @@ pub fn emit_json(payload: &Value) {
 /// parent — the same directory `agy_common.plugin_version` reads via
 /// `Path(__file__).resolve().parents[1]`.
 pub fn plugin_version() -> String {
-    let Ok(exe) = std::env::current_exe() else { return "0.0.0".to_string() };
+    let Ok(exe) = std::env::current_exe() else {
+        return "0.0.0".to_string();
+    };
     let Some(plugin_dir) = exe.parent().and_then(|p| p.parent()) else {
         return "0.0.0".to_string();
     };
@@ -802,8 +819,13 @@ pub struct FileLock {
 
 impl FileLock {
     pub fn acquire(lock_path: &Path) -> FileLock {
-        let mut lock = FileLock { file: None, locked: false };
-        let Some(parent) = lock_path.parent() else { return lock };
+        let mut lock = FileLock {
+            file: None,
+            locked: false,
+        };
+        let Some(parent) = lock_path.parent() else {
+            return lock;
+        };
         if !parent.as_os_str().is_empty() {
             let _ = fs::create_dir_all(parent);
         }
@@ -909,7 +931,10 @@ pub fn parse_conv_state(raw: &Value) -> Map<String, Value> {
         .cloned()
         .unwrap_or_else(|| json!({}));
     let mut m = Map::new();
-    m.insert("threshold".into(), json!(py_int_value(obj.get("threshold"))));
+    m.insert(
+        "threshold".into(),
+        json!(py_int_value(obj.get("threshold"))),
+    );
     m.insert(
         "last_idle_ts".into(),
         json!(py_str_or_empty(obj.get("last_idle_ts"))),
@@ -928,7 +953,10 @@ pub fn parse_conv_state(raw: &Value) -> Map<String, Value> {
 /// `resolve_step_index`: use payload stepIdx when it is a real integer, else
 /// advance the per-conversation fallback counter.
 pub fn resolve_step_index(state: &mut Map<String, Value>, raw_step: Option<&Value>) -> i64 {
-    let current = state.get("step_seq").map(|v| py_int_value(Some(v))).unwrap_or(0);
+    let current = state
+        .get("step_seq")
+        .map(|v| py_int_value(Some(v)))
+        .unwrap_or(0);
     let as_int = raw_step.and_then(|v| match v {
         Value::Number(n) => n.as_i64(),
         _ => None,
@@ -954,7 +982,9 @@ pub fn safe_mtime(path: &Path) -> f64 {
 }
 
 pub fn prune_old_convs(cache_dir: &Path) {
-    let Ok(rd) = fs::read_dir(cache_dir) else { return };
+    let Ok(rd) = fs::read_dir(cache_dir) else {
+        return;
+    };
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in rd.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -974,7 +1004,10 @@ pub fn prune_old_convs(cache_dir: &Path) {
     let keep_from = files.len() - PRUNE_KEEP_CONVS;
     for old in &files[..keep_from] {
         let _ = fs::remove_file(old);
-        let lock = old.with_file_name(format!("{}.lock", old.file_name().unwrap_or_default().to_string_lossy()));
+        let lock = old.with_file_name(format!(
+            "{}.lock",
+            old.file_name().unwrap_or_default().to_string_lossy()
+        ));
         let _ = fs::remove_file(lock);
     }
 }
@@ -1114,9 +1147,13 @@ pub fn resolve_transcript_candidates(transcript_path: &str, conv_id: &str) -> Ve
 /// `(ctx_tokens, model, created_at)` row.
 pub fn read_latest_context_tokens(transcript_path: &str, conv_id: &str) -> (i64, String, String) {
     for target in resolve_transcript_candidates(transcript_path, conv_id) {
-        let Ok(mut fh) = File::open(&target) else { continue };
+        let Ok(mut fh) = File::open(&target) else {
+            continue;
+        };
         use std::io::{Read, Seek, SeekFrom};
-        let Ok(size) = fh.seek(SeekFrom::End(0)) else { continue };
+        let Ok(size) = fh.seek(SeekFrom::End(0)) else {
+            continue;
+        };
         let mut window: u64 = INITIAL_TAIL_BYTES;
         loop {
             let start = size.saturating_sub(window);
@@ -1138,8 +1175,12 @@ pub fn read_latest_context_tokens(transcript_path: &str, conv_id: &str) -> (i64,
                 {
                     continue;
                 }
-                let Ok(entry) = serde_json::from_str::<Value>(&line) else { continue };
-                let Some(obj) = entry.as_object() else { continue };
+                let Ok(entry) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                let Some(obj) = entry.as_object() else {
+                    continue;
+                };
                 if !obj.contains_key("input_tokens") && !obj.contains_key("cache_read_tokens") {
                     continue;
                 }
@@ -1151,14 +1192,20 @@ pub fn read_latest_context_tokens(transcript_path: &str, conv_id: &str) -> (i64,
                         Some(Value::Number(n)) => Some(
                             n.as_i64()
                                 .or_else(|| n.as_u64().map(|u| u as i64))
-                                .unwrap_or_else(|| n.as_f64().map(|f| f.trunc() as i64).unwrap_or(0)),
+                                .unwrap_or_else(|| {
+                                    n.as_f64().map(|f| f.trunc() as i64).unwrap_or(0)
+                                }),
                         ),
                         Some(Value::String(s)) => py_int_str(s),
                         Some(_) => None,
                     }
                 };
-                let Some(in_tok) = parse_tok("input_tokens") else { continue };
-                let Some(cache_tok) = parse_tok("cache_read_tokens") else { continue };
+                let Some(in_tok) = parse_tok("input_tokens") else {
+                    continue;
+                };
+                let Some(cache_tok) = parse_tok("cache_read_tokens") else {
+                    continue;
+                };
                 return (
                     in_tok + cache_tok,
                     py_str_or_empty(obj.get("model")),
@@ -1268,7 +1315,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 
 fn parse_iso_utc(created_at: &str) -> Option<f64> {
     let s = created_at.trim();
-    let s = s.replace('Z', "+00:00").replace('z', "+00:00");
+    let s = s.replace(['Z', 'z'], "+00:00");
     let bytes = s.as_bytes();
     if bytes.len() < 10 {
         return None;
@@ -1285,12 +1332,15 @@ fn parse_iso_utc(created_at: &str) -> Option<f64> {
     let mut secs = days_from_civil(y, mo, d) as f64 * 86_400.0;
     let rest = &s[10..];
     let rest = rest.trim_start();
-    let rest = rest.strip_prefix('T').or_else(|| rest.strip_prefix('t')).unwrap_or(rest);
+    let rest = rest
+        .strip_prefix('T')
+        .or_else(|| rest.strip_prefix('t'))
+        .unwrap_or(rest);
     // A bare date is a naive datetime in Python (tzinfo None) -> 0.0.
     if rest.is_empty() || !(rest.as_bytes()[0].is_ascii_digit()) {
         return None;
     }
-    let (time_part, tz_part) = match rest.find(|c| c == '+' || c == '-') {
+    let (time_part, tz_part) = match rest.find(['+', '-']) {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, ""),
     };
@@ -1308,7 +1358,10 @@ fn parse_iso_utc(created_at: &str) -> Option<f64> {
     }
     let mut frac = 0.0f64;
     if !frac_str.is_empty() {
-        let digits: String = frac_str.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let digits: String = frac_str
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
         if digits.is_empty() {
             return None;
         }
@@ -1346,7 +1399,9 @@ pub fn idle_seconds_since(created_at: &str) -> f64 {
     if created_at.is_empty() {
         return 0.0;
     }
-    let Some(ts) = parse_iso_utc(created_at) else { return 0.0 };
+    let Some(ts) = parse_iso_utc(created_at) else {
+        return 0.0;
+    };
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())

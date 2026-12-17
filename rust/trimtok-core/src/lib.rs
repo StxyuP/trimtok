@@ -65,9 +65,8 @@ pub fn slot_time_re() -> &'static Regex {
     // Rust regex \b counts combining marks (e.g. Thai vowels, category Mn)
     // as word chars while Python \w does not — the two diverge exactly on
     // timestamps glued to such marks.
-    SLOT_TIME_RE.get_or_init(|| {
-        Regex::new(r"\d{1,2}:\d{2}:\d{2}").expect("SLOT_TIME_RE must compile")
-    })
+    SLOT_TIME_RE
+        .get_or_init(|| Regex::new(r"\d{1,2}:\d{2}:\d{2}").expect("SLOT_TIME_RE must compile"))
 }
 
 pub fn py_word_re() -> &'static Regex {
@@ -138,13 +137,13 @@ pub fn benign_re() -> &'static Regex {
 }
 
 pub fn pass_verdict_re() -> &'static Regex {
-    PASS_VERDICT_RE.get_or_init(|| {
-        Regex::new(PASS_VERDICT_RE_PATTERN).expect("PASS_VERDICT_RE must compile")
-    })
+    PASS_VERDICT_RE
+        .get_or_init(|| Regex::new(PASS_VERDICT_RE_PATTERN).expect("PASS_VERDICT_RE must compile"))
 }
 
 pub fn hard_fail_re() -> &'static Regex {
-    HARD_FAIL_RE.get_or_init(|| Regex::new(HARD_FAIL_RE_PATTERN).expect("HARD_FAIL_RE must compile"))
+    HARD_FAIL_RE
+        .get_or_init(|| Regex::new(HARD_FAIL_RE_PATTERN).expect("HARD_FAIL_RE must compile"))
 }
 
 pub const WS_COLLAPSE_PATTERN: &str = r#"[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+"#;
@@ -283,7 +282,6 @@ pub fn fault_batch_lines(lines: &[String]) -> Vec<bool> {
     lines.iter().map(|l| fault_line(l)).collect()
 }
 
-
 /// Faithful port of core._normalize_line (strip ts/pid prefix, then trim).
 /// Python str.strip() trims Unicode whitespace; Rust trim trims
 /// char::is_whitespace, equivalent for the log lines this serves.
@@ -354,7 +352,6 @@ pub fn lev_normalized_similarity(a: &str, b: &str) -> f64 {
     1.0 - (d as f64) / (m as f64)
 }
 
-
 pub fn is_exempt_str(line: &str) -> bool {
     if line.starts_with("TRIMTOK_KEEP:") {
         return true;
@@ -385,9 +382,7 @@ pub fn slot_sub(line: &str) -> String {
     let tm: Vec<(usize, usize)> = if has_non_ascii {
         slot_time_re()
             .find_iter(line)
-            .filter(|m| {
-                !py_word_before(line, m.start()) && !py_word_after(line, m.end())
-            })
+            .filter(|m| !py_word_before(line, m.start()) && !py_word_after(line, m.end()))
             .map(|m| (m.start(), m.end()))
             .collect()
     } else {
@@ -408,9 +403,7 @@ pub fn slot_sub(line: &str) -> String {
         let take_nd = ns.is_some()
             && (ds.is_none() || ns.unwrap() <= ds.unwrap())
             && (ts.is_none() || ns.unwrap() <= ts.unwrap());
-        let take_tm = !take_nd
-            && ts.is_some()
-            && (ds.is_none() || ts.unwrap() <= ds.unwrap());
+        let take_tm = !take_nd && ts.is_some() && (ds.is_none() || ts.unwrap() <= ds.unwrap());
         if take_nd {
             let (a, b) = nd[i];
             i += 1;
@@ -482,7 +475,6 @@ pub fn template_scan_batch2_lines(
     }
     (exempt, value, slots)
 }
-
 
 /// Python `str.split()` whitespace: Unicode White_Space **plus** U+001C..U+001F,
 /// which Rust's `char::is_whitespace` excludes. Keeping this exact is what makes
@@ -597,8 +589,7 @@ pub fn hunk_hdr_re() -> &'static Regex {
     // Python compiles this with re.M and uses it both on the whole text
     // (.search) and per line (.match); `(?m)` gives the same line-start `^`,
     // and `.` excludes `\n` in both engines.
-    HUNK_HDR_RE
-        .get_or_init(|| Regex::new(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@.*").unwrap())
+    HUNK_HDR_RE.get_or_init(|| Regex::new(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@.*").unwrap())
 }
 
 /// Python `len()` counts characters; Rust `str::len()` counts bytes. Every
@@ -798,10 +789,7 @@ pub fn prune_python_lines(lines: &[String]) -> Vec<String> {
         let mut frames: Vec<PyFrame> = Vec::new();
         while i < n {
             let path = match frame_re.captures(&lines[i]) {
-                Some(c) => c
-                    .get(1)
-                    .map(|g| g.as_str().to_string())
-                    .unwrap_or_default(),
+                Some(c) => c.get(1).map(|g| g.as_str().to_string()).unwrap_or_default(),
                 None => break,
             };
             let hdr = lines[i].clone();
@@ -960,7 +948,6 @@ pub fn prune_js_lines(lines: &[String]) -> Vec<String> {
     out
 }
 
-
 /// Port of `pruners.traceback.prune_traceback` (Phase 1d).
 ///
 /// The Python original swallows every exception and returns `text`; this port
@@ -1000,7 +987,6 @@ pub fn prune_traceback(text: String) -> String {
         text
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // Phase 1f: pruners.fold.fold_sections / fold_text_structure
@@ -1432,7 +1418,9 @@ pub fn fold_json_shape(stripped: &str) -> Option<FoldShape> {
                         if p.peek()? == b'}' {
                             p.i += 1;
                             let f = stack.pop()?;
-                            fold_complete(&mut stack, &mut out, top_obj, true, f.keys, f.count, None);
+                            fold_complete(
+                                &mut stack, &mut out, top_obj, true, f.keys, f.count, None,
+                            );
                             state = 1;
                         } else {
                             state = 2;
@@ -1486,7 +1474,9 @@ pub fn fold_json_shape(stripped: &str) -> Option<FoldShape> {
                         b'}' => {
                             p.i += 1;
                             let f = stack.pop()?;
-                            fold_complete(&mut stack, &mut out, top_obj, true, f.keys, f.count, None);
+                            fold_complete(
+                                &mut stack, &mut out, top_obj, true, f.keys, f.count, None,
+                            );
                             state = 1;
                         }
                         _ => return None,
@@ -1500,7 +1490,9 @@ pub fn fold_json_shape(stripped: &str) -> Option<FoldShape> {
                         b']' => {
                             p.i += 1;
                             let f = stack.pop()?;
-                            fold_complete(&mut stack, &mut out, top_obj, false, f.keys, f.count, None);
+                            fold_complete(
+                                &mut stack, &mut out, top_obj, false, f.keys, f.count, None,
+                            );
                             state = 1;
                         }
                         _ => return None,
@@ -1685,12 +1677,7 @@ pub fn fold_emit_kept(
         };
         out.push(format!(
             "{}[tt:prose L{}-L{} ({}L){} -> {}]",
-            pfx,
-            s,
-            e,
-            span,
-            ref_tag,
-            hint
+            pfx, s, e, span, ref_tag, hint
         ));
         k = m;
     }
@@ -1872,7 +1859,6 @@ pub fn fold_text_structure(
     (new_text, saved)
 }
 
-
 // ---------------------------------------------------------------------------
 // Phase 1c: pruners.test_runner.prune_test_runner
 // ---------------------------------------------------------------------------
@@ -1988,7 +1974,10 @@ pub fn passed_summary_at(text: &str, i: usize) -> bool {
         return false;
     }
     // `\b` after the literal: end of text counts as a boundary.
-    match text.get(i + PASSED_LITERAL.len()..).and_then(|t| t.chars().next()) {
+    match text
+        .get(i + PASSED_LITERAL.len()..)
+        .and_then(|t| t.chars().next())
+    {
         None => true,
         Some(c) => !py_word(c),
     }
@@ -2106,7 +2095,6 @@ pub fn prune_test_runner_str(src: &str) -> Option<(String, usize)> {
     Some((res, pass_count))
 }
 
-
 // ---------------------------------------------------------------------------
 // Phase 1e: pruners.search (looks_search_shaped / group_search_hits)
 // ---------------------------------------------------------------------------
@@ -2131,33 +2119,29 @@ pub static SEARCH_DEF_RE: OnceLock<Regex> = OnceLock::new();
 pub fn search_hit_re() -> &'static Regex {
     // Python `\w` is str.isalnum() + "_" (L*, N*, underscore) — NOT the regex
     // crate's `\w`, which also counts marks (Mn/Mc/Me) as word chars.
-    SEARCH_HIT_RE
-        .get_or_init(|| {
-            Regex::new(r"^([\p{L}\p{N}_./\\~$@+:-]+?):(\d+):(.*)$")
-                .expect("SEARCH_HIT_RE must compile")
-        })
+    SEARCH_HIT_RE.get_or_init(|| {
+        Regex::new(r"^([\p{L}\p{N}_./\\~$@+:-]+?):(\d+):(.*)$").expect("SEARCH_HIT_RE must compile")
+    })
 }
 
 pub fn search_path_line_re() -> &'static Regex {
-    SEARCH_PATH_LINE_RE
-        .get_or_init(|| {
-            Regex::new(&format!(
-                r#"^(?:[A-Za-z]:[/\\]|/|[a-zA-Z0-9_.-]+[/\\])[^{}:*?"<>|]+\.[a-zA-Z0-9_]+$"#,
-                SEARCH_PY_SPACE_INNER
-            ))
-            .expect("SEARCH_PATH_LINE_RE must compile")
-        })
+    SEARCH_PATH_LINE_RE.get_or_init(|| {
+        Regex::new(&format!(
+            r#"^(?:[A-Za-z]:[/\\]|/|[a-zA-Z0-9_.-]+[/\\])[^{}:*?"<>|]+\.[a-zA-Z0-9_]+$"#,
+            SEARCH_PY_SPACE_INNER
+        ))
+        .expect("SEARCH_PATH_LINE_RE must compile")
+    })
 }
 
 pub fn search_indent_hit_re() -> &'static Regex {
-    SEARCH_INDENT_HIT_RE
-        .get_or_init(|| {
-            Regex::new(&format!(
-                r"^[{}]*(\d+):[{}]*(.*)$",
-                SEARCH_PY_SPACE_INNER, SEARCH_PY_SPACE_INNER
-            ))
-            .expect("SEARCH_INDENT_HIT_RE must compile")
-        })
+    SEARCH_INDENT_HIT_RE.get_or_init(|| {
+        Regex::new(&format!(
+            r"^[{}]*(\d+):[{}]*(.*)$",
+            SEARCH_PY_SPACE_INNER, SEARCH_PY_SPACE_INNER
+        ))
+        .expect("SEARCH_INDENT_HIT_RE must compile")
+    })
 }
 
 pub fn search_def_re() -> &'static Regex {
@@ -2388,7 +2372,10 @@ pub fn group_search_hits_impl(
                 }
             }
             seg_path = Some(path);
-            let lineno = c.get(2).map(|g| search_norm_int(g.as_str())).unwrap_or_default();
+            let lineno = c
+                .get(2)
+                .map(|g| search_norm_int(g.as_str()))
+                .unwrap_or_default();
             let textpart = c.get(3).map(|g| g.as_str().to_string()).unwrap_or_default();
             seg_hits.push(SearchHit {
                 lineno,
@@ -2412,7 +2399,10 @@ pub fn group_search_hits_impl(
         }
         if seg_path.is_some() {
             if let Some(c) = indent_re.captures(ln) {
-                let lineno = c.get(1).map(|g| search_norm_int(g.as_str())).unwrap_or_default();
+                let lineno = c
+                    .get(1)
+                    .map(|g| search_norm_int(g.as_str()))
+                    .unwrap_or_default();
                 let textpart = c.get(2).map(|g| g.as_str().to_string()).unwrap_or_default();
                 seg_hits.push(SearchHit {
                     lineno,
@@ -2448,7 +2438,6 @@ pub fn group_search_hits_impl(
     }
     Ok(Some((new_text, saved)))
 }
-
 
 // ---------------------------------------------------------------------------
 // Phase 2: policy.looks_secret
@@ -2514,10 +2503,10 @@ pub fn secret_shapes() -> &'static [SecretShape] {
         ];
         // (leading \b, trailing \b, shortest valid match length in chars)
         let flags: [(bool, bool, usize); 7] = [
-            (true, true, 20),  // AKIA + 16
-            (true, true, 24),  // gh[pousr]_ + 20
-            (true, true, 23),  // sk- + 20
-            (true, true, 15),  // xox[baprs]- (5) + 10
+            (true, true, 20), // AKIA + 16
+            (true, true, 24), // gh[pousr]_ + 20
+            (true, true, 23), // sk- + 20
+            (true, true, 15), // xox[baprs]- (5) + 10
             (false, false, 0),
             (true, false, 0),
             (true, false, 0),
@@ -2631,7 +2620,6 @@ pub fn looks_secret_str(text: &str, head_chars: usize) -> String {
     String::new()
 }
 
-
 // ---------------------------------------------------------------------------
 // Phase 2d: dedup_file_lane._unwrap_numbered_lines
 // ---------------------------------------------------------------------------
@@ -2712,9 +2700,14 @@ pub fn unwrap_numbered_lines_impl(
             raw_lines.push(ln.to_string());
         }
     }
-    (raw_lines.join("\n"), Some(prefixes), Some(line_nos), headers, footers)
+    (
+        raw_lines.join("\n"),
+        Some(prefixes),
+        Some(line_nos),
+        headers,
+        footers,
+    )
 }
-
 
 // ---------------------------------------------------------------------------
 // Phase 2c: core._fold_templates / core._fold_repeats
@@ -2808,7 +2801,6 @@ pub fn fold_templates_impl(
     Ok((out, hidden, big.len() as i64))
 }
 
-
 /// Port of core._fold_repeats (Phase 2c).
 pub fn fold_repeats_impl(
     flagged: &[(String, bool)],
@@ -2895,7 +2887,6 @@ pub fn fold_repeats_impl(
     Ok((out, hidden))
 }
 
-
 #[cfg(test)]
 mod tt_error_tests {
     use super::*;
@@ -2917,13 +2908,19 @@ mod tt_error_tests {
         let flagged = vec![("a long enough line to normalize here".to_string(), false); 4];
         let f = deadline_closure();
         let d: Option<&dyn Fn() -> Result<(), TtError>> = Some(&f);
-        assert!(matches!(fold_repeats_impl(&flagged, d), Err(TtError::Deadline)));
-        assert!(matches!(fold_templates_impl(&flagged, d), Err(TtError::Deadline)));
+        assert!(matches!(
+            fold_repeats_impl(&flagged, d),
+            Err(TtError::Deadline)
+        ));
+        assert!(matches!(
+            fold_templates_impl(&flagged, d),
+            Err(TtError::Deadline)
+        ));
     }
 
     #[test]
     fn tt_error_displays_and_wraps_io() {
-        let io = TtError::from(std::io::Error::new(std::io::ErrorKind::Other, "disk gone"));
+        let io = TtError::from(std::io::Error::other("disk gone"));
         assert!(io.to_string().contains("disk gone"));
         assert!(TtError::BadInput("empty").to_string().contains("empty"));
     }

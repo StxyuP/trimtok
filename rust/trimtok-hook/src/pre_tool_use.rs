@@ -7,11 +7,12 @@
 //! TRIMTOK_AGY_DEDUPE=0, TRIMTOK_AGY_CACHE_GUARD=0, TRIMTOK_AGY_SUBAGENT_HINT=0.
 
 use crate::common::{
-    char_len, conv_state_path, env_bool, env_int, first_truthy_strip, gemini_root, invalidate_file_reads,
-    is_disabled, load_json_dict, log_agy_event, normcase, normcase_abspath, parse_conv_state,
-    path_str, payload_str, py_abspath, py_basename, py_int_value, py_join, py_str_or_empty,
-    py_strip, py_truthy, read_latest_context_tokens, resolve_step_index, resolve_tool_path,
-    save_conv_state, temp_dir, AgyEvent, FileLock, MAX_TRACKED_SEARCHES, SURFACE_DIRS,
+    char_len, conv_state_path, env_bool, env_int, first_truthy_strip, gemini_root,
+    invalidate_file_reads, is_disabled, load_json_dict, log_agy_event, normcase, normcase_abspath,
+    parse_conv_state, path_str, payload_str, py_abspath, py_basename, py_int_value, py_join,
+    py_str_or_empty, py_strip, py_truthy, read_latest_context_tokens, resolve_step_index,
+    resolve_tool_path, save_conv_state, temp_dir, AgyEvent, FileLock, MAX_TRACKED_SEARCHES,
+    SURFACE_DIRS,
 };
 use crate::guard::check_write_args;
 use regex::Regex;
@@ -98,7 +99,8 @@ fn shlex_quote(s: &str) -> String {
         return "''".to_string();
     }
     let safe = s.chars().all(|c| {
-        c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
+        c.is_ascii_alphanumeric()
+            || matches!(c, '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-')
     });
     if safe {
         return s.to_string();
@@ -550,7 +552,9 @@ fn handle_search_tool(data: &Map<String, Value>, name: &str, args: &Map<String, 
             if seen_s.len() > MAX_TRACKED_SEARCHES {
                 let mut keys: Vec<String> = seen_s.keys().cloned().collect();
                 keys.sort_by_key(|k| match seen_s.get(k) {
-                    Some(Value::Object(m)) => m.get("step").map(|v| py_int_value(Some(v))).unwrap_or(0),
+                    Some(Value::Object(m)) => {
+                        m.get("step").map(|v| py_int_value(Some(v))).unwrap_or(0)
+                    }
                     _ => 0,
                 });
                 let drop_n = keys.len() - MAX_TRACKED_SEARCHES;

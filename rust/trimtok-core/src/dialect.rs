@@ -57,14 +57,20 @@ mod tests {
         let b = Regex::new(&format!("^[{}]$", WS_COMPACT)).unwrap();
         let mut bad = Vec::new();
         for cp in 0..=0x10FFFFu32 {
-            let Some(c) = char::from_u32(cp) else { continue };
+            let Some(c) = char::from_u32(cp) else {
+                continue;
+            };
             let s = c.to_string();
             let want = py_space(c);
             if a.is_match(&s) != want || b.is_match(&s) != want {
                 bad.push(cp);
             }
         }
-        assert!(bad.is_empty(), "ws class differs at {:x?}", &bad[..bad.len().min(8)]);
+        assert!(
+            bad.is_empty(),
+            "ws class differs at {:x?}",
+            &bad[..bad.len().min(8)]
+        );
     }
 
     #[test]
@@ -121,6 +127,10 @@ mod tests {
             }
             i += 1;
         }
-        assert!(found >= 20, "expected >= 20 whitespace classes, found {}", found);
+        assert!(
+            found >= 20,
+            "expected >= 20 whitespace classes, found {}",
+            found
+        );
     }
 }

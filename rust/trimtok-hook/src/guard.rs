@@ -61,7 +61,12 @@ const STUB_PATTERNS: [&str; 9] = [
 
 fn stub_regexes() -> &'static Vec<Regex> {
     static RE: OnceLock<Vec<Regex>> = OnceLock::new();
-    RE.get_or_init(|| STUB_PATTERNS.iter().map(|p| Regex::new(p).expect("stub pattern")).collect())
+    RE.get_or_init(|| {
+        STUB_PATTERNS
+            .iter()
+            .map(|p| Regex::new(p).expect("stub pattern"))
+            .collect()
+    })
 }
 
 fn inline_backtick_re() -> &'static Regex {
@@ -122,11 +127,7 @@ pub fn find_first_stub_marker(text: &str) -> Option<String> {
     None
 }
 
-fn inspect_mapping(
-    tool_name: &str,
-    m: &Map<String, Value>,
-    target_path: &str,
-) -> Option<Value> {
+fn inspect_mapping(tool_name: &str, m: &Map<String, Value>, target_path: &str) -> Option<Value> {
     let mut keys: Vec<&str> = vec![
         "path",
         "Path",
@@ -145,7 +146,9 @@ fn inspect_mapping(
         return None;
     }
     for key in WRITE_CONTENT_KEYS {
-        let Some(Value::String(val)) = m.get(key) else { continue };
+        let Some(Value::String(val)) = m.get(key) else {
+            continue;
+        };
         if val.is_empty() {
             continue;
         }
@@ -176,7 +179,14 @@ pub fn check_write_args(tool_name: &str, args: &Map<String, Value>) -> Option<Va
     }
     let target_path = first_truthy_strip(
         args,
-        &["path", "Path", "file_path", "target_file", "TargetFile", "name"],
+        &[
+            "path",
+            "Path",
+            "file_path",
+            "target_file",
+            "TargetFile",
+            "name",
+        ],
     );
     if let Some(hit) = inspect_mapping(&name, args, &target_path) {
         return Some(hit);

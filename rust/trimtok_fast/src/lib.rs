@@ -7,11 +7,11 @@
 use pyo3::prelude::*;
 use std::cell::RefCell;
 use trimtok_core::{
-    fault_batch_lines, fault_line, fault_sig_batch_lines,
-    group_search_hits_impl, is_exempt_str, looks_search_shaped_str, looks_secret_str,
-    normalize_batch_lines, prune_js_lines, prune_python_lines, prune_test_runner_str,
-    template_scan_batch2_lines, unwrap_numbered_lines_impl, TtError, FOLD_SECTION_HEAD_KEEP,
-    FOLD_SECTION_MIN_LINES, FOLD_SECTION_TAIL_KEEP,
+    fault_batch_lines, fault_line, fault_sig_batch_lines, group_search_hits_impl, is_exempt_str,
+    looks_search_shaped_str, looks_secret_str, normalize_batch_lines, prune_js_lines,
+    prune_python_lines, prune_test_runner_str, template_scan_batch2_lines,
+    unwrap_numbered_lines_impl, TtError, FOLD_SECTION_HEAD_KEEP, FOLD_SECTION_MIN_LINES,
+    FOLD_SECTION_TAIL_KEEP,
 };
 
 /// The one place a core error becomes a Python exception.
@@ -260,7 +260,11 @@ fn group_search_hits(
     };
     let stash: RefCell<Option<PyErr>> = RefCell::new(None);
     let check = deadline_closure(deadline, &stash);
-    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
     match group_search_hits_impl(src, owner.as_deref(), dl) {
         Ok(Some((new_text, saved))) => {
             Ok((pyo3::types::PyString::new(py, &new_text).unbind(), saved))
@@ -382,7 +386,11 @@ fn fold_templates(
     let flagged = py_flagged(flagged)?;
     let stash: RefCell<Option<PyErr>> = RefCell::new(None);
     let check = deadline_closure(deadline, &stash);
-    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
     trimtok_core::fold_templates_impl(&flagged, dl).map_err(|e| match e {
         TtError::Deadline => deadline_err(&stash),
         other => tt_err_to_pyerr(other),
@@ -399,7 +407,11 @@ fn fold_repeats(
     let flagged = py_flagged(flagged)?;
     let stash: RefCell<Option<PyErr>> = RefCell::new(None);
     let check = deadline_closure(deadline, &stash);
-    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
     trimtok_core::fold_repeats_impl(&flagged, dl).map_err(|e| match e {
         TtError::Deadline => deadline_err(&stash),
         other => tt_err_to_pyerr(other),
