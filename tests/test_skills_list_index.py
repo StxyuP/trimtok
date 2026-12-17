@@ -17,7 +17,6 @@ import tempfile
 import time
 import unittest
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-skillsindex-"))
 
 import trimtok.ccr as ccr  # noqa: E402
 from trimtok.lanes import skills_list_index  # noqa: E402

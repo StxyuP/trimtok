@@ -3,7 +3,6 @@ import json
 import os
 import tempfile
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-execlane-"))
 
 from trimtok import ccr
 from trimtok.exec_lane import run

@@ -8,7 +8,6 @@ import tempfile
 
 # Isolate the store before any trimtok import: these tests compress real payloads
 # and must not write into the live ~/.trimtok CCR.
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-v553-"))
 
 from trimtok.filters import try_command_filter
 from trimtok.kv_lock import stabilize_prompt

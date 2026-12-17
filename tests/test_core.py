@@ -7,17 +7,7 @@ import time
 from pathlib import Path as _Path
 
 import atexit as _atexit, shutil as _shutil
-_OWN_TMP_DIR = tempfile.mkdtemp(prefix="trimtok-test-core-") if "TRIMTOK_DATA_DIR" not in os.environ else None
-if _OWN_TMP_DIR:
-    os.environ["TRIMTOK_DATA_DIR"] = _OWN_TMP_DIR
-    def _cleanup_tmp():
-        try:
-            from trimtok import ccr as _ccr
-            _ccr.close(_Path(_OWN_TMP_DIR))
-        except Exception:
-            pass
-        _shutil.rmtree(_OWN_TMP_DIR, ignore_errors=True)
-    _atexit.register(_cleanup_tmp)
+os.environ["HOME"] = os.environ["USERPROFILE"] = tempfile.mkdtemp(prefix="trimtok-test-home-")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from trimtok.core import LEGEND, SENTINEL_RE, compress_terminal, detect_kind, is_important, strip_ansi
@@ -31,7 +21,7 @@ import unittest
 
 class TestCoreSuite(unittest.TestCase):
     def test_core_module_checks(self) -> None:
-        self.assertTrue(ccr_default_dir() == _Path(os.environ["TRIMTOK_DATA_DIR"]), 'direct-test-ccr-isolated')
+        self.assertTrue(ccr_default_dir() == _Path.home() / ".trimtok", 'direct-test-ccr-isolated')
         self.assertTrue(plugin._terminal_shape({"kind": "json_toon"}) == "json", 'terminal-json-toon-shape')
         self.assertTrue(plugin._terminal_shape({"kind": "json_toon_merged"}) == "json", 'terminal-mixed-toon-shape')
         self.assertTrue(plugin._tool_shape({"kind": "json_toon"}) == "json", 'tool-json-toon-shape')

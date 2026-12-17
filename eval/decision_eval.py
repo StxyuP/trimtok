@@ -25,7 +25,8 @@ if str(ROOT) not in sys.path:
 
 # Never write benchmark payloads into the real store or telemetry: that would
 # contaminate the honesty-audit baseline.
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="trimtok-eval-"))
+_TH = tempfile.mkdtemp(prefix="tt-eval-home-")
+os.environ["HOME"] = os.environ["USERPROFILE"] = _TH
 
 from trimtok import ccr  # noqa: E402
 

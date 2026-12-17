@@ -15,7 +15,6 @@ import tempfile
 import types
 import unittest
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-offline-"))
 
 from trimtok.context_engine import (  # noqa: E402
     TrimtokContextEngine,

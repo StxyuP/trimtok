@@ -17,7 +17,6 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-ctxengine-"))
 
 import trimtok  # noqa: E402
 import trimtok.ccr as ccr  # noqa: E402

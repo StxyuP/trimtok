@@ -2,7 +2,6 @@
 import os
 import tempfile
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-difflane-"))
 
 from trimtok.core import compress_terminal
 

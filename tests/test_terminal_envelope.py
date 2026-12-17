@@ -8,7 +8,6 @@ import os
 import re
 import tempfile
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="trimtok-envelope-"))
 
 import trimtok as plugin
 from trimtok import ccr

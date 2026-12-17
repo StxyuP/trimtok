@@ -42,7 +42,7 @@ class TestAgyHooks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="tt-agy-hooks-", ignore_cleanup_errors=True)
         self.root = pathlib.Path(self.tmp.name)
         self._env_backup = dict(os.environ)
-        os.environ["TRIMTOK_DATA_DIR"] = str(self.root / "ccr")
+        os.environ["HOME"] = os.environ["USERPROFILE"] = str(self.root)
         os.environ["TRIMTOK_AGY_STATE_DIR"] = str(self.root / "state")
         os.environ["TRIMTOK_GEMINI_ROOT"] = str(self.root / ".gemini")
         os.environ.pop("TRIMTOK_AGY_DIR", None)
@@ -302,7 +302,7 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(pre_tool.handle_pre_tool_use(p_search)["decision"], "allow")
         self.assertEqual(pre_tool.handle_pre_tool_use(p_search)["decision"], "deny")
 
-        usage_file = self.root / "ccr" / "usage.jsonl"
+        usage_file = self.root / ".trimtok" / "usage.jsonl"
         rows = [json.loads(ln) for ln in usage_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
         self.assertTrue(any(r.get("hook") == "tool" and r.get("cmd") == "read_file" for r in rows))
         self.assertTrue(any(r.get("hook") == "tool" and r.get("cmd") == "grep_search" for r in rows))

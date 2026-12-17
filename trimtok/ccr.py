@@ -52,32 +52,8 @@ _FILE_MEM_LRU: OrderedDict[tuple[Path, str], tuple[str, float]] = OrderedDict()
 
 
 def default_dir() -> Path:
-    """Canonical store directory: TRIMTOK_DATA_DIR > ~/.trimtok.
-
-    Auto-migrates legacy Hermes plugin data if ~/.trimtok is not yet present.
-    """
-    if os.environ.get("TRIMTOK_DATA_DIR"):
-        return Path(os.environ["TRIMTOK_DATA_DIR"]).expanduser()
-
-    home = Path(os.path.expanduser("~"))
-    canonical_dir = home / ".trimtok"
-
-    if not canonical_dir.exists():
-        legacy_candidates = []
-        if os.environ.get("LOCALAPPDATA"):
-            legacy_candidates.append(Path(os.environ["LOCALAPPDATA"]) / "hermes" / "plugin-data" / "trimtok")
-        legacy_candidates.append(home / ".hermes" / "plugin-data" / "trimtok")
-        for legacy in legacy_candidates:
-            if legacy.is_dir() and any(legacy.iterdir()):
-                try:
-                    import shutil
-                    canonical_dir.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copytree(legacy, canonical_dir, dirs_exist_ok=True)
-                    break
-                except Exception:
-                    pass
-
-    return canonical_dir
+    """The one data directory: ~/.trimtok (CCR vault, usage, audit)."""
+    return Path.home() / ".trimtok"
 
 
 def _to_base62(num: int) -> str:

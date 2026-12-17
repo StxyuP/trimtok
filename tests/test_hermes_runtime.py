@@ -52,11 +52,8 @@ def main() -> int:
         assert all(len(hooks[name]) == 1 for name in expected_hooks)
         assert "trimtok_retrieve" in host.registered_tools
 
-        # v4 stores the CCR database in TRIMTOK_DATA_DIR or ~/.trimtok; the
-        # legacy Hermes plugin-data directory is only auto-migrated on first use.
-        store_root = Path(
-            os.environ.get("TRIMTOK_DATA_DIR") or (Path.home() / ".trimtok")
-        ).resolve()
+        # The CCR database lives in the one data directory: ~/.trimtok.
+        store_root = (Path.home() / ".trimtok").resolve()
         retrieve_tools = [
             entry.handler
             for entry in registry._snapshot_entries()

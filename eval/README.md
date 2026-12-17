@@ -11,7 +11,7 @@ python eval/eval_real.py --label x     # measure, writes eval/result-x.json
 
 `eval_real.py` calls the same entry points Hermes calls (`compress_terminal`,
 `compress_tool_result`) with a real `Deadline(200)` per payload, and points
-`TRIMTOK_DATA_DIR` at a throwaway dir so it never touches `~/.trimtok` telemetry.
+`HOME` at a throwaway dir so the store (`~/.trimtok`) never touches real telemetry.
 
 ## What the numbers mean
 

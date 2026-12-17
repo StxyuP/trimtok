@@ -11,7 +11,6 @@ import os
 import tempfile
 import unittest
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-retention-"))
 
 import trimtok
 from trimtok import ccr, report

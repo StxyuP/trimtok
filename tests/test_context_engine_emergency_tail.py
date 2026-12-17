@@ -14,7 +14,6 @@ import re
 import tempfile
 import unittest
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-emergency-"))
 
 import trimtok.ccr as ccr  # noqa: E402
 from trimtok.context_engine import (  # noqa: E402

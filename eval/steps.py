@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "eval"))
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-steps-"))
+_TH = tempfile.mkdtemp(prefix="tt-eval-home-")
+os.environ["HOME"] = os.environ["USERPROFILE"] = _TH
 
 import tiktoken  # noqa: E402
 import trimtok as tt  # noqa: E402

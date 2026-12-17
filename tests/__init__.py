@@ -20,4 +20,8 @@ if tempfile.gettempdir() == _REPO_ROOT:
             pathlib.Path(_probe).rmdir()
         except OSError:
             pass
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="trimtok-test-suite-"))
+# One data directory (~/.trimtok): point HOME at a throwaway dir for the suite
+# so tests never read or write the real ~/.trimtok.
+_TEST_HOME = tempfile.mkdtemp(prefix="trimtok-test-home-")
+os.environ["HOME"] = _TEST_HOME
+os.environ["USERPROFILE"] = _TEST_HOME

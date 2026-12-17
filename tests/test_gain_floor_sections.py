@@ -14,9 +14,7 @@ import random
 import string
 from pathlib import Path as _Path
 
-_OWN_TMP_DIR = tempfile.mkdtemp(prefix="trimtok-test-floor-") if "TRIMTOK_DATA_DIR" not in os.environ else None
-if _OWN_TMP_DIR:
-    os.environ["TRIMTOK_DATA_DIR"] = _OWN_TMP_DIR
+os.environ["HOME"] = os.environ["USERPROFILE"] = tempfile.mkdtemp(prefix="trimtok-test-home-")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,7 +26,6 @@ from trimtok.signals import LEGEND_TOON
 
 def test_small_gain_ships_fold(monkeypatch):
     # Derived compare (was a flat 150-char floor): a real saving ships the fold.
-    monkeypatch.setenv("TRIMTOK_DATA_DIR", _OWN_TMP_DIR or os.environ["TRIMTOK_DATA_DIR"])
     stats = {"gate": "ok", "saved_chars": 40, "before_chars": 1000, "after_chars": 960}
     out = _finalize("x" * 1000, "x" * 960, stats, None, {})
     assert out is not None and len(out) < 1000
@@ -44,7 +41,6 @@ def test_no_gain_ships_original():
 
 
 def test_big_gain_still_ships(monkeypatch):
-    monkeypatch.setenv("TRIMTOK_DATA_DIR", _OWN_TMP_DIR or os.environ["TRIMTOK_DATA_DIR"])
     stats = {"gate": "ok", "saved_chars": 400, "before_chars": 1000, "after_chars": 600}
     out = _finalize("y" * 1000, "y" * 600, stats, None, {})
     assert out is not None and len(out) < 1000

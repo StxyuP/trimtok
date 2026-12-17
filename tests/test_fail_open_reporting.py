@@ -42,10 +42,11 @@ class TestFailOpenReporting(unittest.TestCase):
     def _doctor(self, ok_n: int, timeout_n: int, hard_n: int = 0) -> dict:
         """Run doctor against a seeded usage log and return its envelope."""
         with tempfile.TemporaryDirectory() as tmp:
-            data = Path(tmp) / "ttdata"
+            home = Path(tmp) / "home"
+            data = home / ".trimtok"
             data.mkdir(parents=True)
             _seed_usage(data / "usage.jsonl", ok_n, timeout_n, hard_n)
-            with mock.patch.dict(os.environ, {"TRIMTOK_DATA_DIR": str(data)}):
+            with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 ccr.close()
                 try:
                     return report.run_doctor(data_dir=data)

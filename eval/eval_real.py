@@ -12,7 +12,7 @@ Accuracy gates are pass/fail per payload and must not regress:
   C5 verbatim   a read_file payload is byte-identical or replaced by a resolvable ref
 Silent loss (changed output, no ref, not provably lossless) is always a failure.
 
-TRIMTOK_DATA_DIR points at a throwaway dir so eval never touches ~/.trimtok telemetry.
+HOME points at a throwaway dir so the eval store (~/.trimtok) never touches real telemetry.
 """
 from __future__ import annotations
 
@@ -27,7 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-DATA = Path(os.environ.setdefault("TRIMTOK_DATA_DIR", str(Path(tempfile.mkdtemp(prefix="tt-eval-")))))
+_TH = Path(tempfile.mkdtemp(prefix="tt-eval-home-"))
+os.environ["HOME"] = os.environ["USERPROFILE"] = str(_TH)
+DATA = _TH / ".trimtok"
 
 import trimtok as tt  # noqa: E402
 from trimtok.ccr import get as ccr_get  # noqa: E402

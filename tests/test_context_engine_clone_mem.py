@@ -16,7 +16,6 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-t4-"))
 
 from trimtok.context_engine import TrimtokContextEngine  # noqa: E402
 

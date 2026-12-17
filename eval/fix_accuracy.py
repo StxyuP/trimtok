@@ -37,7 +37,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-fixacc-"))
+_TH = tempfile.mkdtemp(prefix="tt-eval-home-")
+os.environ["HOME"] = os.environ["USERPROFILE"] = _TH
 
 try:
     import tiktoken  # noqa: E402

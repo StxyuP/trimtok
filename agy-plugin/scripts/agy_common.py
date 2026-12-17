@@ -82,20 +82,10 @@ def is_writable_dir(path: pathlib.Path) -> bool:
 
 
 def resolve_ccr_dir() -> pathlib.Path:
-    """Resolve and export a writable Trimtok CCR/telemetry directory."""
-    preferred_raw = (
-        os.environ.get("TRIMTOK_DATA_DIR")
-        or os.environ.get("TRIMTOK_AGY_DIR")
-        or str(gemini_root() / "antigravity" / "brain" / "trimtok_ccr")
-    )
-    preferred = pathlib.Path(preferred_raw).expanduser()
-    if is_writable_dir(preferred):
-        os.environ["TRIMTOK_DATA_DIR"] = str(preferred)
-        return preferred
-    fallback = pathlib.Path(tempfile.gettempdir()) / "trimtok_ccr"
-    is_writable_dir(fallback)
-    os.environ["TRIMTOK_DATA_DIR"] = str(fallback)
-    return fallback
+    """Trimtok's one data directory: ~/.trimtok (created on demand)."""
+    target = pathlib.Path.home() / ".trimtok"
+    is_writable_dir(target)
+    return target
 
 
 def state_cache_dir() -> pathlib.Path:

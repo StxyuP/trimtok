@@ -7,7 +7,6 @@ import os
 import tempfile
 import unittest
 
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-fold-tel-"))
 
 import trimtok
 from trimtok.__main__ import main as cli_main

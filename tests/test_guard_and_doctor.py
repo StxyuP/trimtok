@@ -126,10 +126,12 @@ class TestGuardAndPolicy(unittest.TestCase):
 class TestBase62CcrAndSkeletonFixes(unittest.TestCase):
     def test_base62_case_preserved_in_ts_command(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            with mock.patch.dict(os.environ, {"TRIMTOK_DATA_DIR": str(tmp_path)}):
+            home = Path(tmp) / "home"
+            home.mkdir()
+            data = home / ".trimtok"
+            with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 ccr.close()
-                store = ccr._get_store(tmp_path)
+                store = ccr._get_store(data)
                 try:
                     # Force lower vs upper Base62 aliases (#c24o vs #c24O)
                     for i in range(1, 2 + 62 + 1):
@@ -218,13 +220,14 @@ class TestHooksDoctorCli(unittest.TestCase):
             skill_dir.mkdir()
             (skill_dir / "clean.md").write_text("Docs mention `[tt:prose L1-L5 (5L) #c1]` safely.\n", encoding="utf-8")
 
-            with mock.patch.dict(os.environ, {"TRIMTOK_DATA_DIR": str(tmp_path / "ttdata")}):
+            home = tmp_path / "home"
+            with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 ccr.close()
                 try:
                     # Seed a chunk so DB exists
                     ref = ccr.put("hello trimtok doctor " * 200)
                     self.assertTrue(ref.startswith("#c"))
-                    doc = report.run_doctor(data_dir=tmp_path / "ttdata", scan_paths=[skill_dir])
+                    doc = report.run_doctor(data_dir=home / ".trimtok", scan_paths=[skill_dir])
                     self.assertEqual(doc["tool"], "trimtok")
                     self.assertEqual(doc["status"], "ok", doc)
                     self.assertTrue(doc["metrics"]["stub_scan"]["clean"])

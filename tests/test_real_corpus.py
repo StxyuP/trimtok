@@ -23,7 +23,6 @@ sys.path.insert(0, str(_ROOT))
 
 # Never let a test write production telemetry (~/.trimtok) or pollute the CCR
 # store: point every store at a throwaway dir before importing the plugin.
-os.environ["TRIMTOK_DATA_DIR"] = tempfile.mkdtemp(prefix="tt-realcorpus-")
 
 import trimtok as tt  # noqa: E402
 from trimtok.ccr import get as ccr_get  # noqa: E402

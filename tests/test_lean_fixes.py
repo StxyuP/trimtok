@@ -25,18 +25,19 @@ class PurgeCorruptTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
-        self._old = os.environ.get("TRIMTOK_DATA_DIR")
-        os.environ["TRIMTOK_DATA_DIR"] = str(self.dir)
+        self._old = (os.environ.get("HOME"), os.environ.get("USERPROFILE"))
+        os.environ["HOME"] = os.environ["USERPROFILE"] = str(self.dir)
         ccr._GLOBAL_STORE = None
 
     def tearDown(self) -> None:
         if ccr._GLOBAL_STORE is not None:
             ccr._GLOBAL_STORE.close()
         ccr._GLOBAL_STORE = None
-        if self._old is None:
-            os.environ.pop("TRIMTOK_DATA_DIR", None)
-        else:
-            os.environ["TRIMTOK_DATA_DIR"] = self._old
+        for key, val in zip(("HOME", "USERPROFILE"), self._old):
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
         self.tmp.cleanup()
 
     def test_deletes_only_undecodable_rows(self) -> None:

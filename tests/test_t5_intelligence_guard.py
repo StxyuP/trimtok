@@ -9,10 +9,6 @@ import time
 import unittest
 from pathlib import Path
 
-# Isolate CCR before trimtok import: default_dir() reads TRIMTOK_DATA_DIR
-# (trimtok/ccr.py:59) — TRIMTOK_HOME is never consulted. setUp swaps in a
-# fresh dir per test; tearDown restores whatever was there before.
-os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="t5guard-"))
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -40,16 +36,18 @@ def _canon_lines(s: str) -> list[str]:
 
 class Tier0SmallGuardTest(unittest.TestCase):
     def setUp(self) -> None:
-        # Fresh CCR dir per test so a resolution cannot be borrowed from a sibling.
+        # Fresh home per test: the only data dir is ~/.trimtok, so a resolution
+        # cannot be borrowed from a sibling test.
         self._home = tempfile.mkdtemp(prefix="t5tier0-")
-        self._prev = os.environ.get("TRIMTOK_DATA_DIR")
-        os.environ["TRIMTOK_DATA_DIR"] = self._home
+        self._prev = (os.environ.get("HOME"), os.environ.get("USERPROFILE"))
+        os.environ["HOME"] = os.environ["USERPROFILE"] = self._home
 
     def tearDown(self) -> None:
-        if self._prev is None:
-            os.environ.pop("TRIMTOK_DATA_DIR", None)
-        else:
-            os.environ["TRIMTOK_DATA_DIR"] = self._prev
+        for key, val in zip(("HOME", "USERPROFILE"), self._prev):
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
 
     def test_repeated_lines_fold_via_finalize_is_retrievable(self) -> None:
         """_tier0_small ships lossy bytes; the hook's _finalize must store raw."""

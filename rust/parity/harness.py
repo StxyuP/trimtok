@@ -6,9 +6,9 @@ deadline**, so the output depends only on the code and never on machine speed.
 runner, so a green gate means the implementation still produces the frozen
 bytes.
 
-One fresh CCR data dir per process, matching eval/eval_real.py. Set TMPDIR to a
-scratch dir before running -- an unset TMPDIR makes tempfile land in the repo
-root, which is how the test debris got there.
+One fresh temp HOME per process, so the only data dir (~/.trimtok) is a
+throwaway store. Set TMPDIR to a scratch dir before running -- an unset TMPDIR
+makes tempfile land in the repo root.
 """
 
 from __future__ import annotations
@@ -24,13 +24,13 @@ CORPUS = ROOT / "eval" / "corpus"
 
 sys.path.insert(0, str(ROOT))
 
-_DATA = Path(tempfile.mkdtemp(prefix="tt-parity-"))
-if ROOT in _DATA.parents:
+_HOME = Path(tempfile.mkdtemp(prefix="tt-parity-home-"))
+if ROOT in _HOME.parents:
     raise SystemExit(
-        f"CCR data dir landed inside the repo ({_DATA}).\n"
-        'Set TMPDIR to a scratch dir first, e.g. TMPDIR="C:/Users/gugmn/AppData/Local/hermes/cache/scratch".'
+        f"temp HOME landed inside the repo ({_HOME}).\n"
+        'Set TMPDIR to a scratch dir first, e.g. TMPDIR="C:/Users/gugmn/Workspace/.scratch-tmp".'
     )
-os.environ["TRIMTOK_DATA_DIR"] = str(_DATA)
+os.environ["HOME"] = os.environ["USERPROFILE"] = str(_HOME)
 
 import trimtok as tt  # noqa: E402
 from trimtok.core import compress_terminal  # noqa: E402
