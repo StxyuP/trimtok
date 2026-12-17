@@ -67,6 +67,16 @@ Removed the `fuzzy_batch` pyfunction (no Python caller since `signals._fuzzy_bat
 fold-loop port) and `trimtok-core::fuzzy_batch_pairs`; `trimtok_fast` exposes 20 entry points.
 `lev_normalized_similarity` stays (fold_repeats uses it). Gate 32/32; suite 410 passed, 1 skipped.
 
+## Q3 — dialect module + contract tests (landed 2026-12-17)
+
+`rust/trimtok-core/src/dialect.rs` documents the four CPython-vs-`regex` gaps (`\s` adds
+U+001C..U+001F; `\w` excludes marks; `(?i)` folds U+0130/U+0131, U+017F, U+212A; `$` matches before
+a trailing `\n`) and exports `WS`, `WS_COMPACT`, `WORD`, `CI_I`, `CI_S`, `CI_K`.
+`cargo test -p trimtok-core` (4 passed) proves: both whitespace spellings equal Python
+`str.isspace()` over all 0x110000 code points; the word class rejects the Thai mark U+0E35 while
+`regex`'s `\w` accepts it; the three case folds match; and a source scan rejects a third
+whitespace spelling (31 classes in lib.rs). Gate 32/32; suite 410 passed, 1 skipped.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->

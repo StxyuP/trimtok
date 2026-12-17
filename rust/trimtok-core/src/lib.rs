@@ -1,3 +1,4 @@
+pub mod dialect;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
