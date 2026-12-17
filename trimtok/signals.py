@@ -81,11 +81,6 @@ def _fault_sig_batch(lines: list[str]) -> list[str]:
     return _FAST.fault_sig_batch(lines)
 
 
-def _fuzzy_batch(strings: list[str], pairs: list[tuple[int, int]]) -> list[float]:
-    """RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12)."""
-    return _FAST.fuzzy_batch(strings, pairs)
-
-
 def _fault_batch(lines: list[str]) -> list[bool]:
     """Whole-payload fault verdicts in one FFI crossing (Rust fault_batch)."""
     return _FAST.fault_batch(lines)

@@ -2885,6 +2885,225 @@ fn unwrap_numbered_lines(
 }
 
 
+// ---------------------------------------------------------------------------
+// Phase 2c: core._fold_templates / core._fold_repeats
+// ---------------------------------------------------------------------------
+
+/// Extract a Python list of (str, bool) pairs; lone surrogates decode to `?`.
+fn py_flagged(flagged: &Bound<'_, PyAny>) -> PyResult<Vec<(String, bool)>> {
+    let mut out = Vec::new();
+    for item in flagged.try_iter()? {
+        let item = item?;
+        let tup = item
+            .cast::<pyo3::types::PyTuple>()
+            .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected (str, bool)"))?;
+        let s_obj = tup
+            .get_item(0)?
+            .cast::<pyo3::types::PyString>()
+            .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected str"))?
+            .clone();
+        let important: bool = tup.get_item(1)?.extract()?;
+        let s = match s_obj.to_str() {
+            Ok(v) => v.to_owned(),
+            Err(_) => wtf8_lossy_1to1(&s_obj, '?'),
+        };
+        out.push((s, important));
+    }
+    Ok(out)
+}
+
+fn check_deadline(deadline: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+    if let Some(dl) = deadline {
+        dl.call_method0("check")?;
+    }
+    Ok(())
+}
+
+/// Port of core._fold_templates (Phase 2c).
+fn fold_templates_impl(
+    flagged: &[(String, bool)],
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<(String, bool)>, i64, i64)> {
+    let mut group_index: HashMap<String, usize> = HashMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let ex = exempt_re();
+    let vl = value_line_re();
+    let mut start = 0usize;
+    while start < flagged.len() {
+        check_deadline(deadline)?;
+        let end = (start + 512).min(flagged.len());
+        let mut cand_idx: Vec<usize> = Vec::new();
+        let mut raw_lines: Vec<&str> = Vec::new();
+        for (offset, (line, important)) in flagged[start..end].iter().enumerate() {
+            if *important {
+                continue;
+            }
+            cand_idx.push(start + offset);
+            raw_lines.push(line.as_str());
+        }
+        if !cand_idx.is_empty() {
+            let norms: Vec<String> = raw_lines.iter().map(|l| normalize_line(l)).collect();
+            let keep: Vec<usize> = (0..norms.len())
+                .filter(|&k| char_len(&norms[k]) >= 20)
+                .collect();
+            let f_idx: Vec<usize> = keep.iter().map(|&k| cand_idx[k]).collect();
+            let f_raw: Vec<&str> = keep.iter().map(|&k| raw_lines[k]).collect();
+            let f_norm: Vec<&String> = keep.iter().map(|&k| &norms[k]).collect();
+            for j in 0..f_idx.len() {
+                let raw = f_raw[j];
+                if raw.starts_with("TRIMTOK_KEEP:") || ex.is_match(raw) || vl.is_match(raw) {
+                    continue;
+                }
+                let key = slot_sub(f_norm[j]);
+                if char_len(&key) >= 20 {
+                    match group_index.get(&key) {
+                        Some(&gi) => groups[gi].push(f_idx[j]),
+                        None => {
+                            group_index.insert(key, groups.len());
+                            groups.push(vec![f_idx[j]]);
+                        }
+                    }
+                }
+            }
+        }
+        start += 512;
+    }
+    let big: Vec<&Vec<usize>> = groups.iter().filter(|m| m.len() >= 3).collect();
+    if big.is_empty() {
+        return Ok((flagged.to_vec(), 0, 0));
+    }
+    let mut first_count: HashMap<usize, usize> = HashMap::new();
+    let mut in_big: HashSet<usize> = HashSet::new();
+    for members in &big {
+        first_count.insert(members[0], members.len());
+        for &m in &members[1..] {
+            in_big.insert(m);
+        }
+    }
+    let mut out: Vec<(String, bool)> = Vec::with_capacity(flagged.len());
+    let mut hidden = 0i64;
+    for (idx, (line, important)) in flagged.iter().enumerate() {
+        if in_big.contains(&idx) {
+            hidden += 1;
+            continue;
+        }
+        out.push((line.clone(), *important));
+        if let Some(&count) = first_count.get(&idx) {
+            out.push((format!("[template ×{}]", count - 1), false));
+        }
+    }
+    Ok((out, hidden, big.len() as i64))
+}
+
+/// Port of core._fold_templates (Phase 2c).
+#[pyfunction]
+#[pyo3(signature = (flagged, deadline = None))]
+fn fold_templates(
+    flagged: &Bound<'_, PyAny>,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<(String, bool)>, i64, i64)> {
+    let flagged = py_flagged(flagged)?;
+    fold_templates_impl(&flagged, deadline)
+}
+
+/// Port of core._fold_repeats (Phase 2c).
+fn fold_repeats_impl(
+    flagged: &[(String, bool)],
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<(String, bool)>, i64)> {
+    let n = flagged.len();
+    let mut norms_all: Vec<String> = Vec::new();
+    if n > 0 {
+        check_deadline(deadline)?;
+        norms_all = flagged.iter().map(|(l, _)| normalize_line(l)).collect();
+    }
+    let mut out: Vec<(String, bool)> = Vec::with_capacity(n);
+    let mut hidden = 0i64;
+    let mut exempt_cache: HashMap<String, bool> = HashMap::new();
+    let mut i = 0usize;
+    while i < n {
+        if (i & 511) == 0 {
+            check_deadline(deadline)?;
+        }
+        let (line, important) = &flagged[i];
+        if *important {
+            out.push((line.clone(), *important));
+            i += 1;
+            continue;
+        }
+        let ex = match exempt_cache.get(line) {
+            Some(&v) => v,
+            None => {
+                let v = is_exempt_str(line);
+                exempt_cache.insert(line.clone(), v);
+                v
+            }
+        };
+        if ex {
+            out.push((line.clone(), *important));
+            i += 1;
+            continue;
+        }
+        let norm = &norms_all[i];
+        let mut j = i + 1;
+        let short_norm = char_len(norm) < 200;
+        while j < n && !flagged[j].1 {
+            if (j & 511) == 0 {
+                check_deadline(deadline)?;
+            }
+            let other = &flagged[j].0;
+            let oex = match exempt_cache.get(other) {
+                Some(&v) => v,
+                None => {
+                    let v = is_exempt_str(other);
+                    exempt_cache.insert(other.clone(), v);
+                    v
+                }
+            };
+            if oex {
+                break;
+            }
+            let other_norm = &norms_all[j];
+            if other_norm == norm {
+                j += 1;
+                continue;
+            }
+            if !short_norm || char_len(other_norm) >= 200 {
+                break;
+            }
+            let sim = lev_normalized_similarity(norm, other_norm);
+            if sim < 0.85 {
+                break;
+            }
+            j += 1;
+        }
+        let run = j - i;
+        if run >= 3 {
+            out.push((flagged[i].0.clone(), false));
+            out.push((format!("[repeated {}x]", run - 1), false));
+            hidden += (run - 1) as i64;
+        } else {
+            for k in i..j {
+                out.push((flagged[k].0.clone(), false));
+            }
+        }
+        i = j;
+    }
+    Ok((out, hidden))
+}
+
+/// Port of core._fold_repeats (Phase 2c).
+#[pyfunction]
+#[pyo3(signature = (flagged, deadline = None))]
+fn fold_repeats(
+    flagged: &Bound<'_, PyAny>,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<(String, bool)>, i64)> {
+    let flagged = py_flagged(flagged)?;
+    fold_repeats_impl(&flagged, deadline)
+}
+
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -2906,5 +3125,7 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(group_search_hits, m)?)?;
     m.add_function(wrap_pyfunction!(looks_secret, m)?)?;
     m.add_function(wrap_pyfunction!(unwrap_numbered_lines, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_templates, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_repeats, m)?)?;
     Ok(())
 }

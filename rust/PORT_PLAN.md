@@ -82,7 +82,7 @@ case-folding difference. Keep the plain `regex` crate and prove each rewrite by 
    |---|---|---|
    | 2a | `policy.looks_secret` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants caught 134 / 153 / 3,006; gate 32/32; isolated 56.98 -> 4.34 ms (13.1x), pipeline min 420.1 -> 308.9 ms |
    | 2b | scalar `signals.is_fault_line` / `_compute_fault` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants 1,460 / 959 / 2,445; verdict 0/12,053 corpus lines; isolated 170.54 -> 24.52 ms (7.0x) |
-   | 2c | `core._fold_repeats` / `_fold_templates` Python glue | todo |
+   | 2c | `core._fold_repeats` / `_fold_templates` Python glue | **done** — both loops are Rust-only (Python wrapper + deadline callback); `signals._fuzzy_batch` deleted; 20,000 fuzz / 0 mismatches; vectors `eval/vectors/fold_templates_repeats.json`; wall 233.3 -> 193.0 ms (`_fold_templates` 3.6x) |
    | 2d | `dedup_file_lane._unwrap_numbered_lines` | **done** — Rust-only; 20,000 fuzz / 0 mismatches; vectors `eval/vectors/unwrap_numbered.json`; measured 13.13 -> 13.39 ms (0.9x, kept for one implementation) |
    | 2e | `signals._surrogate_safe` | **done** — deleted; batch entry points decode 1:1 (`?` per surrogate); 20,000 fuzz / 0 mismatches, mutant 15,368/20,000; vectors `eval/vectors/surrogate_boundary.json`; wall 248.6 -> 233.3 ms |
    | — | `guard.py`, `filters.py`, `context_engine.py`, `dedup.py` | measure before selecting |

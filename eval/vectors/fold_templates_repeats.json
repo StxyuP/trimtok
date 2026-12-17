@@ -1,0 +1,4081 @@
+{
+ "note": "golden vectors for core._fold_templates / _fold_repeats (Phase 2c); expected values come from the pre-port Python functions",
+ "cases": [
+  {
+   "flagged": [
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     true
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     true
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      true
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      true
+     ]
+    ],
+    "hidden": 5,
+    "groups": 2
+   },
+   "repeats": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      true
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      true
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "  return total_value + offset_value  # computed",
+     true
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     true
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     true
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     true
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     true
+    ],
+    [
+     "config.port = 5433",
+     true
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     true
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[template ×4]",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ],
+     [
+      "config.port = 5433",
+      true
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ]
+    ],
+    "hidden": 6,
+    "groups": 2
+   },
+   "repeats": {
+    "out": [
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ],
+     [
+      "config.port = 5433",
+      true
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[template ×8]",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ]
+    ],
+    "hidden": 8,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ]
+    ],
+    "hidden": 4
+   }
+  },
+  {
+   "flagged": [
+    [
+     "",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     true
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     true
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     true
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ]
+    ],
+    "hidden": 4,
+    "groups": 2
+   },
+   "repeats": {
+    "out": [
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      true
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ]
+    ],
+    "hidden": 2
+   }
+  },
+  {
+   "flagged": [
+    [
+     "short",
+     true
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     true
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "short",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 2,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "short",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ]
+    ],
+    "hidden": 4,
+    "groups": 2
+   },
+   "repeats": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ]
+    ],
+    "hidden": 3,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     true
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "config.port = 5432",
+     true
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "config.port = 5432",
+      true
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ]
+    ],
+    "hidden": 3,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "config.port = 5432",
+      true
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ]
+    ],
+    "hidden": 2
+   }
+  },
+  {
+   "flagged": [
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     true
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     true
+    ],
+    [
+     "config.port = 5433",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      true
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      true
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     true
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[template ×6]",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      true
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ]
+    ],
+    "hidden": 6,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      true
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     true
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     true
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      true
+     ]
+    ],
+    "hidden": 3,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      true
+     ]
+    ],
+    "hidden": 2
+   }
+  },
+  {
+   "flagged": [
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     true
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "[template ×4]",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ]
+    ],
+    "hidden": 4,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "[repeated 2x]",
+      false
+     ]
+    ],
+    "hidden": 2
+   }
+  },
+  {
+   "flagged": [
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "short",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     true
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      true
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "config.port = 5432",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     true
+    ],
+    [
+     "ValueError: bad value 99",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     true
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      true
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      true
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      true
+     ],
+     [
+      "ValueError: bad value 99",
+      true
+     ],
+     [
+      "",
+      true
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      true
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "  File \"x.py\", line 12, in <module>",
+     true
+    ],
+    [
+     "INFO server started on port 8081",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     true
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ]
+    ],
+    "hidden": 0,
+    "groups": 0
+   },
+   "repeats": {
+    "out": [
+     [
+      "  File \"x.py\", line 12, in <module>",
+      true
+     ],
+     [
+      "INFO server started on port 8081",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      true
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "config.port = 5433",
+     true
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "timeout after 31s while waiting for response from upstream",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "config.port = 5432",
+     false
+    ],
+    [
+     "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "Traceback (most recent call last):",
+     true
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     false
+    ],
+    [
+     "  File \"x.py\", line 12, in <module>",
+     false
+    ],
+    [
+     "INFO server started on port 8081",
+     true
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "config.port = 5433",
+      true
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      true
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      true
+     ]
+    ],
+    "hidden": 3,
+    "groups": 1
+   },
+   "repeats": {
+    "out": [
+     [
+      "config.port = 5433",
+      true
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 31s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "config.port = 5432",
+      false
+     ],
+     [
+      "2026-12-17T10:00:02Z ERROR [1235] request failed for user 44",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "Traceback (most recent call last):",
+      true
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      false
+     ],
+     [
+      "  File \"x.py\", line 12, in <module>",
+      false
+     ],
+     [
+      "INFO server started on port 8081",
+      true
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  },
+  {
+   "flagged": [
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "timeout after 30s while waiting for response from upstream",
+     true
+    ],
+    [
+     "config.port = 5433",
+     false
+    ],
+    [
+     "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "short",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "TRIMTOK_KEEP: keep this line forever 12345",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     true
+    ],
+    [
+     "INFO server started on port 8080",
+     false
+    ],
+    [
+     "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "",
+     false
+    ],
+    [
+     "[tt:marker] fold already",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ],
+    [
+     "ValueError: bad value 99",
+     false
+    ],
+    [
+     "  return total_value + offset_value  # computed",
+     false
+    ],
+    [
+     "ValueError: bad value 98",
+     false
+    ]
+   ],
+   "templates": {
+    "out": [
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "[template ×2]",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "[template ×3]",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      true
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ]
+    ],
+    "hidden": 8,
+    "groups": 3
+   },
+   "repeats": {
+    "out": [
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "timeout after 30s while waiting for response from upstream",
+      true
+     ],
+     [
+      "config.port = 5433",
+      false
+     ],
+     [
+      "2026-12-17T10:00:01Z ERROR [1234] request failed for user 43",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "short",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "TRIMTOK_KEEP: keep this line forever 12345",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      true
+     ],
+     [
+      "INFO server started on port 8080",
+      false
+     ],
+     [
+      "2026-12-17T10:00:00Z ERROR [1234] request failed for user 42",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "",
+      false
+     ],
+     [
+      "[tt:marker] fold already",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ],
+     [
+      "ValueError: bad value 99",
+      false
+     ],
+     [
+      "  return total_value + offset_value  # computed",
+      false
+     ],
+     [
+      "ValueError: bad value 98",
+      false
+     ]
+    ],
+    "hidden": 0
+   }
+  }
+ ]
+}

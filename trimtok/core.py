@@ -39,17 +39,15 @@ def _get_dead_range(key: str) -> dict | None:
 
 try:
     from .signals import (
+        _FAST,
         KEEP_PREFIX as _KEEP_PREFIX,
         LEGEND_FOLD as LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        _scan_batch2,
         _normalize_batch,
         _fault_sig_batch,
-        _fuzzy_batch,
         Deadline,
         fast_json_loads,
-        is_exempt,
         is_important,
         _fault_batch,
         strip_ansi,
@@ -61,17 +59,15 @@ try:
     from .ccr import put as _ccr_put
 except (ImportError, ValueError):
     from trimtok.signals import (
+        _FAST,
         KEEP_PREFIX as _KEEP_PREFIX,
         LEGEND_FOLD as LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        _scan_batch2,
         _normalize_batch,
         _fault_sig_batch,
-        _fuzzy_batch,
         Deadline,
         fast_json_loads,
-        is_exempt,
         is_important,
         _fault_batch,
         strip_ansi,
@@ -118,53 +114,7 @@ def _fold_templates(
     deadline: Any | None = None,
 ) -> tuple[list[tuple[str, bool]], int, int]:
     """Fold scattered same-template runs, keeping the first of each group."""
-    groups: dict[str, list[int]] = {}
-    for start in range(0, len(flagged), 512):
-        if deadline is not None:
-            deadline.check()
-        cand_idx: list[int] = []
-        raw_lines: list[str] = []
-        for offset, (line, important) in enumerate(flagged[start : start + 512]):
-            if important:
-                continue
-            cand_idx.append(start + offset)
-            raw_lines.append(line)
-        if not cand_idx:
-            continue
-        norms = _normalize_batch(raw_lines)
-        keep = [k for k, nm in enumerate(norms) if len(nm) >= 20]
-        raw_lines = [raw_lines[k] for k in keep]
-        cand_idx = [cand_idx[k] for k in keep]
-        norms = [norms[k] for k in keep]
-        if not cand_idx:
-            continue
-        exempts, values, keys = _scan_batch2(raw_lines, norms)
-        for j, idx in enumerate(cand_idx):
-            if exempts[j] or values[j]:
-                continue
-            key = keys[j]
-            if len(key) >= 20:
-                groups.setdefault(key, []).append(idx)
-    big = {k: v for k, v in groups.items() if len(v) >= 3}
-    if not big:
-        return flagged, 0, 0
-    first_of = {}
-    for key, members in big.items():
-        first_of[members[0]] = (key, len(members))
-    in_big = set()
-    for members in big.values():
-        in_big.update(members[1:])
-    out: list[tuple[str, bool]] = []
-    hidden = 0
-    for idx, (line, important) in enumerate(flagged):
-        if idx in in_big:
-            hidden += 1
-            continue
-        out.append((line, important))
-        if idx in first_of:
-            _, count = first_of[idx]
-            out.append((f"[template ×{count - 1}]", False))
-    return out, hidden, len(big)
+    return _FAST.fold_templates(flagged, deadline)
 
 
 # _fault_sig delegates to the Rust batch port (t12); the Python
@@ -260,67 +210,7 @@ def _fold_repeats(
     deadline: Any | None = None,
 ) -> tuple[list[tuple[str, bool]], int]:
     """Fold adjacent normalized-duplicate runs. Returns ((line, important), hidden)."""
-    n = len(flagged)
-    norms_all: list[str] = []
-    if n:
-        if deadline is not None:
-            deadline.check()
-        norms_all = _normalize_batch([ln for ln, _ in flagged])
-    out: list[tuple[str, bool]] = []
-    hidden = 0
-    i = 0
-    _exempt_cache: dict[str, bool] = {}
-    while i < n:
-        if deadline is not None and (i & 511) == 0:
-            deadline.check()
-        line, important = flagged[i]
-        if important:
-            out.append((line, important))
-            i += 1
-            continue
-        ex = _exempt_cache.get(line)
-        if ex is None:
-            ex = is_exempt(line)
-            _exempt_cache[line] = ex
-        if ex:
-            out.append((line, important))
-            i += 1
-            continue
-        norm = norms_all[i]
-        j = i + 1
-        # Fuzzy template match (>=0.85) on short lines only: O(n^2) guard.
-        _short_norm = len(norm) < 200
-        while j < n and not flagged[j][1]:
-            if deadline is not None and (j & 511) == 0:
-                deadline.check()
-            _other = flagged[j][0]
-            _oex = _exempt_cache.get(_other)
-            if _oex is None:
-                _oex = is_exempt(_other)
-                _exempt_cache[_other] = _oex
-            if _oex:
-                break
-            other_norm = norms_all[j]
-            if other_norm == norm:
-                j += 1
-                continue
-            if not _short_norm or len(other_norm) >= 200:
-                break
-            # One Rust verdict for this anchor pair (i, j). Two strings, not
-            # the whole list: the list form costs 0.44ms per call.
-            sim = _fuzzy_batch([norm, other_norm], [(0, 1)])[0]
-            if sim < 0.85:
-                break
-            j += 1
-        run = j - i
-        if run >= 3:
-            out.append((flagged[i][0], False))
-            out.append((f"[repeated {run - 1}x]", False))
-            hidden += run - 1
-        else:
-            out.extend((flagged[k][0], False) for k in range(i, j))
-        i = j
-    return out, hidden
+    return _FAST.fold_repeats(flagged, deadline)
 
 
 def _blob_stub(output: str) -> tuple[str, str] | None:
