@@ -1,0 +1,104 @@
+# trimtok → Rust: target design
+
+Status: decided 2026-12-17. Supersedes the "Rust leaves inside a Python pipeline"
+shape of `PORT_PLAN.md` once the phases below land. `PORT_PLAN.md` stays as the
+migration ledger until then.
+
+## Goal
+
+One engine, written in Rust, is the source of truth. Python stops being the
+orchestrator and becomes a host adapter only. Two seams must keep working:
+
+| Host | Seam | Shell |
+|---|---|---|
+| Hermes plugin | `plugin.yaml` → `register(ctx)` → `ctx.register_hook/register_tool/register_command` (Python API) | `trimtok-py` (pyo3, in-process) behind the existing `trimtok/__init__.py` glue |
+| Antigravity (agy) hooks | `hooks.json` runs a command per event (`timeout` 5–15 s) | `trimtok-cli` binary: `trimtok-hook pre-tool-use`, `pre-read-gate`, `pre-invocation` (stdin JSON → stdout JSON) |
+| CLI | `python -m trimtok` | same `trimtok-cli` binary (`compress`, `wrap`, `retrieve`, `exec`, `kv-lock`, `doctor`) |
+
+The agy hook is a subprocess per event, so a native binary removes interpreter
+startup and the venv dependency. Hermes' plugin API is Python, so that adapter
+stays Python; it must hold no logic of its own.
+
+## Why Rust (and not C++, Go, Java, Zig)
+
+Criteria come from the seams above, not from benchmarks:
+
+| Criterion | Rust | C++ | Go | Java |
+|---|---|---|---|---|
+| Python extension in-process | pyo3 (proven: 17 entry points, one `.pyd`) | CPython C API by hand, ABI per interpreter version | cgo + CPython C API by hand; GC across the boundary | JNI + JVM startup |
+| Native hook binary, fast start | ~2–5 ms, single static binary | fast, but toolchain per OS | ~2–5 ms, single binary | JVM 100 ms+ |
+| Regex/sqlite/zstd without new burden | `regex`, `rusqlite`, `zstd` crates (same C libs) | vcpkg/CMake per platform | `regexp` has no lookaround or backrefs; sqlite/zstd via cgo | mature, but runtime burden |
+| Memory safety in string/byte surgery | compile-time | manual | GC, but unsafe in cgo | GC |
+| Parallel chunks, deterministic order | rayon `par_iter` + `collect` | threads by hand | goroutines | streams |
+
+C++ can match Rust on speed but not on build/ABI burden for the two seams; Go's
+regexp dialect and cgo boundary lose the binding seam; Java adds a runtime to a
+hook that must answer in milliseconds. Rust stays. The real speed in this
+pipeline is already in C libraries (SQLite, zstd, the regex engine); Rust's
+value here is one implementation, typed errors, and the native binary seam.
+
+## Workspace layout
+
+```
+rust/
+  trimtok-core/   pure Rust library, no pyo3: lines/fold, pruners, fault, policy, config, engine state
+  trimtok-py/     pyo3 adapter: boundary decoder, fail-open once, telemetry counters
+  trimtok-cli/    binaries: `trimtok`, `trimtok-hook` (agy)
+```
+
+`trimtok-core` never sees Python types. Everything crossing a seam is decoded
+once at the adapter.
+
+## Design decisions that change from the Python era
+
+| Python-era habit | Rust-native rule | Quality it buys |
+|---|---|---|
+| Rust emulates CPython per pattern (hand-translated `\b`, `\s`, `(?i)`, `$`) | one dialect module in `trimtok-core` with a recorded decision per quirk; new patterns are written once in that dialect | no translation ritual, no silent drift |
+| `_surrogate_safe` before every batch (3,876 calls / 10 ms on the corpus) | one boundary decoder at the adapter: lone surrogates become `?` (CPython `encode(..., "replace")`), one char per code point | removes a per-call tax and index bugs |
+| `try/except: return original` inside every function | internal functions return `Result<T, TtError>`; fail-open happens once at the adapter and increments `fail_open{reason}` | contract holds, real failures become visible |
+| module globals, `lru_cache`, monkeypatched seams (the identity checks) | `Engine`/`Session` values own their caches; tests build a fresh one | tests stop pinning replaced implementations |
+| env vars read inside functions | `Config` resolved at the boundary and passed in | no hidden coupling |
+| single-threaded chunk loops | chunk work parallel where a chunk is independent, order-preserving | better p99 on big payloads, same bytes |
+| `len()` counts code points everywhere | bytes inside; code points only where the contract says characters (`char_len`) | explicit cost model |
+
+## Semantics dialect (the decisions the gate will freeze)
+
+- Word char = `[\p{L}\p{N}_]` (Python `\w`); marks (`\p{M}`) are not word chars.
+- Space = Unicode White_Space plus U+001C..U+001F; negated form is the complement.
+- Case-insensitive matching: the `regex` crate's simple folding plus the three
+  CPython folds (U+0130/U+0131 for `i`, U+017F for `s`, U+212A for `k`).
+- `$` matches end of input or before a single trailing newline.
+- Lookaround is not used in the core; patterns are written with guard classes.
+- Surrogates never enter the core; the adapter decodes them 1:1 to `?`.
+- "Shorter than" and budget cuts compare code points, never UTF-8 bytes.
+
+## Error model
+
+- `TtError { Deadline, BadInput(&'static str), Io(std::io::Error) }`.
+- The adapter converts `Err` into the old contract (return the original text)
+  and records a counter per reason. No function swallows an error silently.
+
+## Migration phases
+
+| Phase | Work | Gate |
+|---|---|---|
+| 2e | boundary decoder in Rust entry points; delete `signals._surrogate_safe` | 20k fuzz, gate 32/32, suite green |
+| 2d | `dedup_file_lane._unwrap_numbered_lines` → core | 20k fuzz, gate 32/32 |
+| 2c | `core._fold_templates`, then `_fold_repeats` (run-scan + fuzzy in one crossing) | 20k fuzz, deadline tests, gate 32/32 |
+| 3 | extract `trimtok-core` + `trimtok-py` from `trimtok_fast`; `Config`/`Engine` in place | `cargo test` + golden vectors, suite green |
+| 4 | `trimtok-cli` binary; agy hooks switch to `trimtok-hook`; measure hook startup before/after | hook smoke on both hosts |
+| 5 | optional: `ccr` storage in Rust (`rusqlite` + `zstd`) only if measured | single data dir `~/.trimtok` unchanged |
+
+Stays Python: Hermes plugin glue (`register`, `ctx` wiring), `context_engine`
+and `dedup` state machines, `skeleton.py` (CPython `ast`), guard/skill rails,
+cold reporting modules — until a measured reason exists.
+
+## Verification workflow
+
+1. Freeze golden vectors from CPython (`eval/vectors/*.json`: input → verdict)
+   for the unit being ported.
+2. Iterate in a probe without the pyo3 layer (`cargo run -p trimtok-probe` or
+   `cargo test`), so a mismatch costs seconds, not a 40 s extension rebuild.
+3. Run the full 20,000-case differential fuzz once per phase, before commit.
+4. Parity gate (`rust/parity/check.py`) stays green through the move; it becomes
+   a regression snapshot once the dialect is frozen.
