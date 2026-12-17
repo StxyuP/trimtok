@@ -137,6 +137,27 @@ pytest. Wall time: pre-invocation 269 -> 31 ms, pre-tool-use 278 -> 32 ms (best 
 Remaining for Phase 4: the `trimtok-cli` verbs and the read gate, both blocked on CCR in Rust
 (Phase 5).
 
+## Phase 5 gate — measured (2026-12-17)
+
+The design makes Phase 5 (CCR storage in Rust) conditional on measurement. Measured:
+
+| Item | Value |
+|---|---|
+| `ccr.put` 20 KB, cold store | 14.5 ms |
+| `ccr.get` 20 KB | 0.44 ms cold / 0.30 ms warm |
+| `python -c pass` | 63 ms best |
+| `import trimtok` (subprocess) | 254 ms best (the package `__init__` pulls core/signals/pruners) |
+| `import sqlite3, json, ast` | 98 ms best |
+| read-gate hook (Python) | 223 ms best / 334 median |
+
+So the cost in the remaining Python seams is the interpreter + `import trimtok`, not SQLite:
+porting CCR alone would not move the read gate (it also needs CPython `ast` and
+`skeletonize_code`, which the design keeps in Python), and the CLI is a cold path for humans.
+Two cheaper options were identified instead: (a) lazy `trimtok/__init__` (PEP 562 `__getattr__`)
+so `from trimtok import ccr` stops importing the whole package; (b) a `trimtok-hook ccr-put`
+subcommand so the gate stores without importing trimtok. Neither is started; both are part of
+the quality plan after the port plan closes.
+
 ## Decisions and remaining scope
 
 The engine question is closed: use explicit guard-character/scanner rewrites on the plain

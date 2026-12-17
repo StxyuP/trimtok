@@ -88,7 +88,7 @@ once at the adapter.
 | 2c | `core._fold_templates`, then `_fold_repeats` (run-scan + fuzzy in one crossing) | 20k fuzz, deadline tests, gate 32/32 |
 | 3 | extract `trimtok-core` + `trimtok-py` from `trimtok_fast`; `Config`/`Engine` in place | `cargo test` + golden vectors, suite green | **done** (crates split; `Config`/`Engine` moved to Phase 4 with the CLI, their first real consumer) |
 | 4 | `trimtok-cli` binary; agy hooks switch to `trimtok-hook`; measure hook startup before/after | hook smoke on both hosts | **4a done**: `trimtok-hook pre-invocation` + `pre-tool-use` live in `hooks.json`; the CLI verbs and the read gate wait for Phase 5 (see below) |
-| 5 | optional: `ccr` storage in Rust (`rusqlite` + `zstd`) only if measured | single data dir `~/.trimtok` unchanged |
+| 5 | optional: `ccr` storage in Rust (`rusqlite` + `zstd`) only if measured | single data dir `~/.trimtok` unchanged | **measured 2026-12-17: not justified as specified** — CCR ops are 0.3-14.5 ms, the cost is `import trimtok` (254 ms) + interpreter (63 ms); the read gate also needs CPython `ast`, so a CCR port alone does not move it. See `PORT_PLAN.md` Phase 5 gate.
 
 Stays Python: Hermes plugin glue (`register`, `ctx` wiring), `context_engine`
 and `dedup` state machines, `skeleton.py` (CPython `ast`), guard/skill rails,
