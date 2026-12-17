@@ -14,7 +14,10 @@ from typing import Any
 
 # trimtok is git-clone only: the version lives here in core.py, no package
 # metadata to keep in sync.
-VERSION = "5.15.0"
+try:
+    from ._version import VERSION
+except ImportError:  # standalone (non-package) execution
+    from _version import VERSION
 
 # Dead-Range incompressibility cache: skip heavy transforms on repeated reverts
 _DEAD_RANGES: OrderedDict[str, dict] = OrderedDict()

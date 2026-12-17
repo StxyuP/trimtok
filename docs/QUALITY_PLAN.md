@@ -52,6 +52,15 @@ trimtok_retrieve [8781, 50, 50] -> [8901, 8901, 8901]; 0 `[tt:rerun` on all 7 to
 Open: the general >=3-identical-calls hint (layer 3) is NOT implemented — wait for honest
 post-fix telemetry (`loop_break` count, rerun count) before adding another marker.
 
+## Q1 — lazy package root (landed 2026-12-17)
+
+`trimtok/__init__.py` became a PEP 562 front door; the module body moved to `trimtok/_plugin.py`.
+Measured: `import trimtok` 170.9 -> 4.9 ms in-process (2 modules instead of 20);
+`from trimtok import ccr` 278 -> 169 ms subprocess (stdlib gate baseline 106 ms); `trimtok.signals`
+248 ms stays (it needs the extension). Version string now lives in `trimtok/_version.py`.
+Tests that patched internals patch `trimtok._plugin.<name>`; `tests/test_lazy_init.py` pins the
+laziness. Suite 410 passed, 1 skipped; gate 32/32; hook parity 166/166.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->

@@ -51,7 +51,7 @@ class AgentPayloadTests(unittest.TestCase):
         self.assertEqual(stats.get("gate"), "passthrough_non_str")
 
     def test_a_failing_compressor_never_raises_out_of_the_api(self):
-        with mock.patch("trimtok.compress_tool_result", side_effect=RuntimeError("boom")):
+        with mock.patch("trimtok._plugin.compress_tool_result", side_effect=RuntimeError("boom")):
             out, stats = trimtok.compress_agent_payload("x" * 5000)
         self.assertEqual(out, "x" * 5000)
         self.assertEqual(stats.get("gate"), "passthrough_exception")

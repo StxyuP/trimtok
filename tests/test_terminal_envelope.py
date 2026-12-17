@@ -9,7 +9,7 @@ import re
 import tempfile
 
 
-import trimtok as plugin
+import trimtok._plugin as plugin
 from trimtok import ccr
 from trimtok.dedup import _terminal_envelope
 

@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from trimtok.core import LEGEND, SENTINEL_RE, compress_terminal, detect_kind, is_important, strip_ansi
 from trimtok.ccr import get as ccr_get, put as ccr_put, stats as ccr_stats
 from trimtok.ccr import default_dir as ccr_default_dir
-import trimtok as plugin
+import trimtok._plugin as plugin
 
 
 import unittest
@@ -154,7 +154,7 @@ class TestCoreSuite(unittest.TestCase):
                     return False if key == "usage_enabled" else default
             plugin_mod._on_transform._ctx = _Config()
             plugin_mod._on_tool_result._ctx = _Config()
-            with patch("trimtok.ccr_put", return_value=""):
+            with patch("trimtok._plugin.ccr_put", return_value=""):
                 self.assertTrue(plugin_mod._on_transform(command="pytest", output=big) is None, 'transform-fails-open-without-ccr')
                 payload = json.dumps({"items": [{"id": i, "name": "x" * 40} for i in range(100)]}, indent=2)
                 self.assertTrue(

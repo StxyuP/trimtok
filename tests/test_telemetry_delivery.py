@@ -34,9 +34,9 @@ class TestTelemetryDelivery(unittest.TestCase):
             "kind": "json", "ms": 1.0, "lossless_tier0": False,
         }
         trimtok._on_tool_result._ctx = _Context()
-        with patch.object(trimtok, "_usage_path", return_value=self.usage_path), \
-             patch.object(trimtok, "compress_tool_result", return_value=("compressed", stats)), \
-             patch.object(trimtok, "_store_original", return_value=None):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.usage_path), \
+             patch.object(trimtok._plugin, "compress_tool_result", return_value=("compressed", stats)), \
+             patch.object(trimtok._plugin, "_store_original", return_value=None):
             result = trimtok._on_tool_result(tool_name="read_file", result=raw)
         row = self._rows(self.usage_path)[0]
         self.assertIsNone(result)
@@ -45,21 +45,21 @@ class TestTelemetryDelivery(unittest.TestCase):
         self.assertEqual(row["saved"], 0)
 
     def test_usage_write_failure_is_logged_but_fail_open(self):
-        with patch.object(trimtok, "_usage_path", side_effect=OSError("disk unavailable")):
+        with patch.object(trimtok._plugin, "_usage_path", side_effect=OSError("disk unavailable")):
             with self.assertLogs("trimtok", level="WARNING") as logs:
                 trimtok._usage({"hook": "tool"})
         self.assertIn("usage telemetry write failed", "\\n".join(logs.output))
 
     def test_malformed_usage_rows_are_logged_and_skipped(self):
         self.usage_path.write_text("{invalid json}\\n", encoding="utf-8")
-        with patch.object(trimtok, "_usage_path", return_value=self.usage_path):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.usage_path):
             with self.assertLogs("trimtok", level="WARNING") as logs:
                 rows = list(trimtok._iter_usage_rows())
         self.assertEqual(rows, [])
         self.assertIn("usage row parse failed", "\\n".join(logs.output))
 
     def test_usage_records_template_savings_and_build_metadata(self):
-        with patch.object(trimtok, "_usage_path", return_value=self.usage_path):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.usage_path):
             trimtok._usage_tool("read_file", "payload", {
                 "gate": "ok", "before_chars": 7, "after_chars": 5,
                 "saved_chars": 2, "intra_template_saved": 3,
@@ -71,7 +71,7 @@ class TestTelemetryDelivery(unittest.TestCase):
         self.assertIsInstance(row["ts"], int)
 
     def test_usage_tool_terminal_captures_cmd_for_trace_mining(self):
-        with patch.object(trimtok, "_usage_path", return_value=self.usage_path):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.usage_path):
             trimtok._usage_tool(
                 "terminal",
                 "ok",

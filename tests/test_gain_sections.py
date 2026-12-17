@@ -78,7 +78,7 @@ class TelemetryFlagTest(unittest.TestCase):
         import trimtok
 
         stats = {"gate": "ok", "kind": "text", "surrogate_clean": True}
-        with patch.object(trimtok, "_usage_path", return_value=self.path):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.path):
             trimtok._usage_terminal("npm test", "x" * 100, stats, None)
             trimtok._usage_tool("read_file", "x" * 100, stats, None)
 
@@ -91,7 +91,7 @@ class TelemetryFlagTest(unittest.TestCase):
 
         import trimtok
 
-        with patch.object(trimtok, "_usage_path", return_value=self.path):
+        with patch.object(trimtok._plugin, "_usage_path", return_value=self.path):
             trimtok._usage_terminal("npm test", "x" * 100, {"gate": "ok"}, None)
 
         row = json.loads(self.path.read_text(encoding="utf-8").strip())

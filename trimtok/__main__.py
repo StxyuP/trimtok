@@ -22,12 +22,12 @@ try:
     from . import ccr
     from .core import VERSION, compress_terminal
     from .dedup import compress_tool_result
-    from .__init__ import _handle_retrieve, _handle_ts_command
+    from ._plugin import _handle_retrieve, _handle_ts_command
 except ImportError:
     import ccr  # type: ignore
     from core import VERSION, compress_terminal  # type: ignore
     from dedup import compress_tool_result  # type: ignore
-    from __init__ import _handle_retrieve, _handle_ts_command  # type: ignore
+    from _plugin import _handle_retrieve, _handle_ts_command  # type: ignore
 
 
 def _run_purge(ns: Any) -> int:
