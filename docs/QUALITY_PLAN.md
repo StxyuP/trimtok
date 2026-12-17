@@ -98,12 +98,25 @@ number. Audit of the length gates found no byte-count bug (10 Thai chars = 30 by
 `fold_templates`; 70 Thai chars = 210 bytes still a "short" line in `fold_repeats`; `fault_sig`'s
 20-char gate counts characters). `tests/test_char_len_cost_model.py` (3 passed) pins the boundaries.
 
-## Q5 — rayon (measured, deferred)
+## Q5 — fuzzy-fold prefilter (landed 2026-12-17; rayon still deferred)
 
-0.77 MB / 12,000-line payload: `fold_repeats` 85.2 ms, FFI floor (`fault_batch`, same list-of-str
-crossing) 12.1 ms, `normalize_batch` 6.5 ms -> the loop is Rust-compute bound at that size. But the
-24.5k-line eval corpus averages 2.8 ms per call, so parallelism only pays for payloads >= ~0.75 MB.
-Deferred until a real payload that size is measured; no nondeterminism for a rare case.
+Rayon is still deferred (see below). Instead, `fold_repeats`'s fuzzy compare got two **exact**
+lower bounds on Levenshtein, so it skips pairs that cannot reach 0.85:
+- length gap: `dist >= |len_a - len_b|`;
+- character multiset: `dist >= L1(count_a, count_b) / 2` (ASCII array + small non-ASCII map).
+
+`lev_cannot_reach_085` is pinned by 2 Rust tests (20,000 deterministic pairs, no false skips).
+Measured, 12,000 uniform-length lines / 766 KB: `fold_repeats` 165.31 -> 88.17 ms (1.9x) with
+`fault_batch` (FFI floor) 25.0/26.1 ms. Mixed-length payload ~24 ms before and after (already at
+the floor). Trade-off: one O(len) counting pass per line instead of an O(n*m) edit matrix; the
+extra code is one helper + 2 tests. `cargo test -p trimtok-core`: 9 passed.
+
+A length-only prefilter was tried first and **reverted**: it only skipped short×long pairs whose
+Levenshtein was already cheap, so the number did not move beyond noise. Lesson: measure against
+the FFI floor as the noise gauge; revert when the gain is inside the noise.
+
+Rayon itself: 0.77 MB / 12k lines -> `fold_repeats` 85 ms vs 12 ms FFI floor at that time, but the
+24.5k-line eval corpus averages 2.8 ms/call. Deferred until a real >= 0.75 MB payload is measured.
 
 ## Suggested order
 

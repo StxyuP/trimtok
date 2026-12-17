@@ -340,6 +340,49 @@ pub fn levenshtein(a: &[char], b: &[char]) -> usize {
 }
 
 /// RapidFuzz Levenshtein.normalized_similarity: 1 - dist/max(len(a),len(b)).
+/// Exact lower bound for Levenshtein: one edit changes at most two character
+/// counts, so `dist(a, b) >= L1(count_a, count_b) / 2`. ASCII is counted in a
+/// stack array; any non-ASCII char falls back to a tiny map. Returns the L1
+/// distance over characters.
+fn char_multiset_l1(a: &str, b: &str) -> usize {
+    let mut counts = [0i32; 128];
+    let mut extra: std::collections::HashMap<char, i32> = std::collections::HashMap::new();
+    for c in a.chars() {
+        if (c as u32) < 128 {
+            counts[c as usize] += 1;
+        } else {
+            *extra.entry(c).or_insert(0) += 1;
+        }
+    }
+    for c in b.chars() {
+        if (c as u32) < 128 {
+            counts[c as usize] -= 1;
+        } else {
+            *extra.entry(c).or_insert(0) -= 1;
+        }
+    }
+    let ascii: i32 = counts.iter().map(|v| v.abs()).sum();
+    let non_ascii: i32 = extra.values().map(|v| v.abs()).sum();
+    (ascii + non_ascii) as usize
+}
+
+/// True when the pair cannot reach the 0.85 fold threshold: the length gap or
+/// the character multiset already puts the normalized similarity below it.
+/// Both bounds are exact (no false skips), pinned by `prefilter_tests`.
+fn lev_cannot_reach_085(a: &str, b: &str, la: usize, lb: usize) -> bool {
+    let (lo, hi) = if la < lb { (la, lb) } else { (lb, la) };
+    if hi == 0 {
+        return false;
+    }
+    // 1 - dist/max < 0.85  <=  dist > 0.15*max ; dist >= hi - lo.
+    if (hi - lo) * 20 > hi * 3 + 1 {
+        return true;
+    }
+    // dist >= L1/2, so L1 > 0.3*max also forces sim < 0.85.
+    let l1 = char_multiset_l1(a, b);
+    l1 * 10 > hi * 3 + 1
+}
+
 /// Returns f64; callers only compare against the 0.85 fold threshold.
 pub fn lev_normalized_similarity(a: &str, b: &str) -> f64 {
     let av: Vec<char> = a.chars().collect();
@@ -2841,7 +2884,8 @@ pub fn fold_repeats_impl(
         }
         let norm = &norms_all[i];
         let mut j = i + 1;
-        let short_norm = char_len(norm) < 200;
+        let norm_len = char_len(norm);
+        let short_norm = norm_len < 200;
         while j < n && !flagged[j].1 {
             if (j & 511) == 0 {
                 deadline_tick(deadline)?;
@@ -2863,7 +2907,13 @@ pub fn fold_repeats_impl(
                 j += 1;
                 continue;
             }
-            if !short_norm || char_len(other_norm) >= 200 {
+            let other_len = char_len(other_norm);
+            if !short_norm || other_len >= 200 {
+                break;
+            }
+            // Two exact lower bounds (length gap, character multiset) skip the
+            // O(n*m) Levenshtein whenever the pair cannot reach 0.85 anyway.
+            if lev_cannot_reach_085(norm, other_norm, norm_len, other_len) {
                 break;
             }
             let sim = lev_normalized_similarity(norm, other_norm);
@@ -2923,5 +2973,63 @@ mod tt_error_tests {
         let io = TtError::from(std::io::Error::other("disk gone"));
         assert!(io.to_string().contains("disk gone"));
         assert!(TtError::BadInput("empty").to_string().contains("empty"));
+    }
+}
+
+#[cfg(test)]
+mod prefilter_tests {
+    use super::*;
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+    }
+
+    #[test]
+    fn prefilter_never_skips_a_pair_that_could_reach_085() {
+        let mut rng = Lcg(0x5eed);
+        let alphabet: Vec<char> = "abcdeERROR 12345กขค".chars().collect();
+        let mut skipped = 0usize;
+        for _ in 0..20_000 {
+            let la = (rng.next() % 60) as usize;
+            let lb = (rng.next() % 60) as usize;
+            let a: String = (0..la)
+                .map(|_| alphabet[(rng.next() as usize) % alphabet.len()])
+                .collect();
+            let b: String = (0..lb)
+                .map(|_| alphabet[(rng.next() as usize) % alphabet.len()])
+                .collect();
+            let (la, lb) = (char_len(&a), char_len(&b));
+            let skip = lev_cannot_reach_085(&a, &b, la, lb);
+            if skip {
+                skipped += 1;
+                let sim = lev_normalized_similarity(&a, &b);
+                assert!(
+                    sim < 0.85,
+                    "prefilter skipped sim={} ({:?} vs {:?})",
+                    sim,
+                    a,
+                    b
+                );
+            }
+        }
+        assert!(skipped > 100, "prefilter never fired ({} skips)", skipped);
+    }
+
+    #[test]
+    fn multiset_bound_catches_same_length_different_content() {
+        let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        assert!(lev_cannot_reach_085(a, b, char_len(a), char_len(b)));
+        // near-identical strings must stay on the slow path
+        let c = "2026-12-17 INFO request 1 handled in 12 ms";
+        let d = "2026-12-17 INFO request 2 handled in 12 ms";
+        assert!(!lev_cannot_reach_085(c, d, char_len(c), char_len(d)));
     }
 }
