@@ -78,7 +78,6 @@ from .dedup_file_lane import (  # noqa: E402,F401
     _MUTATING_SHELL_RE,
     _MUTATING_TOOLS,
     _NON_CODE_MIN_CHARS,
-    _NUMBERED_LINE_RE,
     _READ_FILE_TOOLS,
     _TEXT_STRUCT_EXTS,
     _build_file_outline,

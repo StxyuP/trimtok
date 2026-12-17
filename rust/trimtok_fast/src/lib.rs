@@ -2784,6 +2784,107 @@ fn looks_secret(text: &Bound<'_, pyo3::types::PyString>, head_chars: usize) -> S
 }
 
 
+// ---------------------------------------------------------------------------
+// Phase 2d: dedup_file_lane._unwrap_numbered_lines
+// ---------------------------------------------------------------------------
+
+/// `dedup_file_lane._NUMBERED_LINE_RE` = `r"^(\s*(\d+)\|)(.*)$"` with Python
+/// `\s` spelled out (the regex crate drops U+001C..U+001F); `\d` is Unicode Nd
+/// in both engines.
+fn numbered_line_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(&format!(r"^([{}]*(\d+)\|)(.*)$", PY_SPACE))
+            .expect("NUMBERED_LINE_RE must compile")
+    })
+}
+
+/// Python `bool(s.strip())` with Python whitespace.
+fn py_strip_nonempty(s: &str) -> bool {
+    s.chars().any(|c| !py_is_space(c))
+}
+
+/// Port of `dedup_file_lane._unwrap_numbered_lines` (Phase 2d). `line_nos` are
+/// returned as digit strings: CPython `int()` takes Unicode Nd digits and
+/// arbitrary length, so the wrapper converts them.
+fn unwrap_numbered_lines_impl(
+    text: &str,
+) -> (
+    String,
+    Option<Vec<String>>,
+    Option<Vec<String>>,
+    Vec<String>,
+    Vec<String>,
+) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() < 4 {
+        return (text.to_string(), None, None, Vec::new(), Vec::new());
+    }
+    let re = numbered_line_re();
+    let sample: Vec<&str> = lines
+        .iter()
+        .take(12)
+        .copied()
+        .filter(|l| py_strip_nonempty(l))
+        .collect();
+    let matches = sample.iter().filter(|l| re.is_match(l)).count();
+    if matches < std::cmp::max(2, sample.len() / 2) {
+        return (text.to_string(), None, None, Vec::new(), Vec::new());
+    }
+    let mut first_idx: Option<usize> = None;
+    let mut last_idx: Option<usize> = None;
+    for (i, ln) in lines.iter().enumerate() {
+        if re.is_match(ln) {
+            if first_idx.is_none() {
+                first_idx = Some(i);
+            }
+            last_idx = Some(i);
+        }
+    }
+    let (Some(first), Some(last)) = (first_idx, last_idx) else {
+        return (text.to_string(), None, None, Vec::new(), Vec::new());
+    };
+    if last - first < 3 {
+        return (text.to_string(), None, None, Vec::new(), Vec::new());
+    }
+    let headers: Vec<String> = lines[..first].iter().map(|s| s.to_string()).collect();
+    let footers: Vec<String> = lines[last + 1..].iter().map(|s| s.to_string()).collect();
+    let mut prefixes: Vec<String> = Vec::new();
+    let mut line_nos: Vec<String> = Vec::new();
+    let mut raw_lines: Vec<String> = Vec::new();
+    for ln in &lines[first..=last] {
+        if let Some(m) = re.captures(ln) {
+            prefixes.push(m.get(1).map(|x| x.as_str().to_string()).unwrap_or_default());
+            line_nos.push(m.get(2).map(|x| x.as_str().to_string()).unwrap_or_default());
+            raw_lines.push(m.get(3).map(|x| x.as_str().to_string()).unwrap_or_default());
+        } else {
+            let prev = line_nos.last().cloned().unwrap_or_else(|| "1".to_string());
+            prefixes.push(String::new());
+            line_nos.push(prev);
+            raw_lines.push(ln.to_string());
+        }
+    }
+    (raw_lines.join("\n"), Some(prefixes), Some(line_nos), headers, footers)
+}
+
+/// Port of `dedup_file_lane._unwrap_numbered_lines` (Phase 2d).
+#[pyfunction]
+fn unwrap_numbered_lines(
+    text: &Bound<'_, pyo3::types::PyString>,
+) -> (
+    String,
+    Option<Vec<String>>,
+    Option<Vec<String>>,
+    Vec<String>,
+    Vec<String>,
+) {
+    match text.to_str() {
+        Ok(s) => unwrap_numbered_lines_impl(s),
+        Err(_) => unwrap_numbered_lines_impl(&wtf8_lossy_1to1(text, '?')),
+    }
+}
+
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -2804,5 +2905,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(looks_search_shaped, m)?)?;
     m.add_function(wrap_pyfunction!(group_search_hits, m)?)?;
     m.add_function(wrap_pyfunction!(looks_secret, m)?)?;
+    m.add_function(wrap_pyfunction!(unwrap_numbered_lines, m)?)?;
     Ok(())
 }

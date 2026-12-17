@@ -1,0 +1,486 @@
+{
+ "note": "golden vectors for unwrap_numbered_lines (Phase 2d); expected values come from the pre-port Python function",
+ "cases": [
+  {
+   "text": " 3|gamma\n10|\u0e35thai mark\n4|\n\u0663|\u0663 arabic digits\n\n10|\u0e35thai mark\n\u0663|\u0663 arabic digits\n\t5|\ttabbed\n\u001c11|sep\n",
+   "body": "gamma\n\u0e35thai mark\n\n\u0663 arabic digits\n\n\u0e35thai mark\n\u0663 arabic digits\n\ttabbed\nsep",
+   "prefixes": [
+    " 3|",
+    "10|",
+    "4|",
+    "\u0663|",
+    "",
+    "10|",
+    "\u0663|",
+    "\t5|",
+    "\u001c11|"
+   ],
+   "line_nos": [
+    3,
+    10,
+    4,
+    3,
+    3,
+    10,
+    3,
+    5,
+    11
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "1|alpha\n12|err\n0007|zero-padded\n10|\u0e35thai mark\n1|alpha\n\u0663|\u0663 arabic digits\n\t5|\ttabbed\n0007|zero-padded\n8|has | pipe\n",
+   "body": "alpha\nerr\nzero-padded\n\u0e35thai mark\nalpha\n\u0663 arabic digits\n\ttabbed\nzero-padded\nhas | pipe",
+   "prefixes": [
+    "1|",
+    "12|",
+    "0007|",
+    "10|",
+    "1|",
+    "\u0663|",
+    "\t5|",
+    "0007|",
+    "8|"
+   ],
+   "line_nos": [
+    1,
+    12,
+    7,
+    10,
+    1,
+    3,
+    5,
+    7,
+    8
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "0007|zero-padded\n8|has | pipe\n 3|gamma",
+   "body": "0007|zero-padded\n8|has | pipe\n 3|gamma",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "10|\u0e35thai mark",
+   "body": "10|\u0e35thai mark",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "  12|    return x\n1|alpha\n2|  beta\n",
+   "body": "  12|    return x\n1|alpha\n2|  beta\n",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": " 3|gamma\n42|def f(x):\n2|  beta\n  12|    return x\n6|\tlead tab\n2|  beta\nnot numbered\n",
+   "body": "gamma\ndef f(x):\n  beta\n    return x\n\tlead tab\n  beta",
+   "prefixes": [
+    " 3|",
+    "42|",
+    "2|",
+    "  12|",
+    "6|",
+    "2|"
+   ],
+   "line_nos": [
+    3,
+    42,
+    2,
+    12,
+    6,
+    2
+   ],
+   "headers": [],
+   "footers": [
+    "not numbered",
+    ""
+   ]
+  },
+  {
+   "text": "999999999999999999999999|big\n  12|    return x\n7 | space before pipe",
+   "body": "999999999999999999999999|big\n  12|    return x\n7 | space before pipe",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "10|\u0e35thai mark\n7 | space before pipe\n\t5|\ttabbed\n7 | space before pipe\n4|\n4|\n\u0663|\u0663 arabic digits\n4|",
+   "body": "\u0e35thai mark\n7 | space before pipe\n\ttabbed\n7 | space before pipe\n\n\n\u0663 arabic digits\n",
+   "prefixes": [
+    "10|",
+    "",
+    "\t5|",
+    "",
+    "4|",
+    "4|",
+    "\u0663|",
+    "4|"
+   ],
+   "line_nos": [
+    10,
+    10,
+    5,
+    5,
+    4,
+    4,
+    3,
+    4
+   ],
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "6|\tlead tab\n\u0663|\u0663 arabic digits\n7 | space before pipe\n1|alpha\n\t5|\ttabbed\n   \n  12|    return x\n",
+   "body": "\tlead tab\n\u0663 arabic digits\n7 | space before pipe\nalpha\n\ttabbed\n   \n    return x",
+   "prefixes": [
+    "6|",
+    "\u0663|",
+    "",
+    "1|",
+    "\t5|",
+    "",
+    "  12|"
+   ],
+   "line_nos": [
+    6,
+    3,
+    3,
+    1,
+    5,
+    5,
+    12
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "10|\u0e35thai mark\n0007|zero-padded\nnot numbered\n4|\n10|\u0e35thai mark\n0007|zero-padded\n",
+   "body": "\u0e35thai mark\nzero-padded\nnot numbered\n\n\u0e35thai mark\nzero-padded",
+   "prefixes": [
+    "10|",
+    "0007|",
+    "",
+    "4|",
+    "10|",
+    "0007|"
+   ],
+   "line_nos": [
+    10,
+    7,
+    7,
+    4,
+    10,
+    7
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "  12|    return x\n2|  beta\n0007|zero-padded\n\t5|\ttabbed\n42|def f(x):\n1|alpha\nnot numbered\n1|alpha\n  12|    return x\n",
+   "body": "    return x\n  beta\nzero-padded\n\ttabbed\ndef f(x):\nalpha\nnot numbered\nalpha\n    return x",
+   "prefixes": [
+    "  12|",
+    "2|",
+    "0007|",
+    "\t5|",
+    "42|",
+    "1|",
+    "",
+    "1|",
+    "  12|"
+   ],
+   "line_nos": [
+    12,
+    2,
+    7,
+    5,
+    42,
+    1,
+    1,
+    1,
+    12
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "10|\u0e35thai mark",
+   "body": "10|\u0e35thai mark",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "9|\n\u0663|\u0663 arabic digits\n4|\n\u0663|\u0663 arabic digits\n7 | space before pipe\n\t5|\ttabbed\n\u0663|\u0663 arabic digits\n\u0663|\u0663 arabic digits\n8|has | pipe\n   ",
+   "body": "\n\u0663 arabic digits\n\n\u0663 arabic digits\n7 | space before pipe\n\ttabbed\n\u0663 arabic digits\n\u0663 arabic digits\nhas | pipe",
+   "prefixes": [
+    "9|",
+    "\u0663|",
+    "4|",
+    "\u0663|",
+    "",
+    "\t5|",
+    "\u0663|",
+    "\u0663|",
+    "8|"
+   ],
+   "line_nos": [
+    9,
+    3,
+    4,
+    3,
+    3,
+    5,
+    3,
+    3,
+    8
+   ],
+   "headers": [],
+   "footers": [
+    "   "
+   ]
+  },
+  {
+   "text": "10|\u0e35thai mark\n12|err\n7 | space before pipe\nnot numbered\n2|  beta\n\u0663|\u0663 arabic digits\n8|has | pipe\n10|\u0e35thai mark\n7 | space before pipe\n 3|gamma",
+   "body": "\u0e35thai mark\nerr\n7 | space before pipe\nnot numbered\n  beta\n\u0663 arabic digits\nhas | pipe\n\u0e35thai mark\n7 | space before pipe\ngamma",
+   "prefixes": [
+    "10|",
+    "12|",
+    "",
+    "",
+    "2|",
+    "\u0663|",
+    "8|",
+    "10|",
+    "",
+    " 3|"
+   ],
+   "line_nos": [
+    10,
+    12,
+    12,
+    12,
+    2,
+    3,
+    8,
+    10,
+    10,
+    3
+   ],
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "12|err\n0007|zero-padded\n4|\n\u001c11|sep\n7 | space before pipe\n 3|gamma\n\t5|\ttabbed\n",
+   "body": "err\nzero-padded\n\nsep\n7 | space before pipe\ngamma\n\ttabbed",
+   "prefixes": [
+    "12|",
+    "0007|",
+    "4|",
+    "\u001c11|",
+    "",
+    " 3|",
+    "\t5|"
+   ],
+   "line_nos": [
+    12,
+    7,
+    4,
+    11,
+    11,
+    3,
+    5
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "  12|    return x",
+   "body": "  12|    return x",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "2|  beta\n 3|gamma\n\u001c11|sep\n42|def f(x):\n   \n6|\tlead tab\n",
+   "body": "  beta\ngamma\nsep\ndef f(x):\n   \n\tlead tab",
+   "prefixes": [
+    "2|",
+    " 3|",
+    "\u001c11|",
+    "42|",
+    "",
+    "6|"
+   ],
+   "line_nos": [
+    2,
+    3,
+    11,
+    42,
+    42,
+    6
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "\t5|\ttabbed\n8|has | pipe\n   \n1|alpha\n\u001c11|sep\n   \n1|alpha\nnot numbered\n999999999999999999999999|big\n\u0663|\u0663 arabic digits\n",
+   "body": "\ttabbed\nhas | pipe\n   \nalpha\nsep\n   \nalpha\nnot numbered\nbig\n\u0663 arabic digits",
+   "prefixes": [
+    "\t5|",
+    "8|",
+    "",
+    "1|",
+    "\u001c11|",
+    "",
+    "1|",
+    "",
+    "999999999999999999999999|",
+    "\u0663|"
+   ],
+   "line_nos": [
+    5,
+    8,
+    8,
+    1,
+    11,
+    11,
+    1,
+    1,
+    999999999999999999999999,
+    3
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "  12|    return x\n   \n4|\n\t5|\ttabbed",
+   "body": "    return x\n   \n\n\ttabbed",
+   "prefixes": [
+    "  12|",
+    "",
+    "4|",
+    "\t5|"
+   ],
+   "line_nos": [
+    12,
+    12,
+    4,
+    5
+   ],
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "8|has | pipe\n1|alpha\n12|err\n\u001c11|sep\n10|\u0e35thai mark\n999999999999999999999999|big\n12|err\n 3|gamma\n  12|    return x\n",
+   "body": "has | pipe\nalpha\nerr\nsep\n\u0e35thai mark\nbig\nerr\ngamma\n    return x",
+   "prefixes": [
+    "8|",
+    "1|",
+    "12|",
+    "\u001c11|",
+    "10|",
+    "999999999999999999999999|",
+    "12|",
+    " 3|",
+    "  12|"
+   ],
+   "line_nos": [
+    8,
+    1,
+    12,
+    11,
+    10,
+    999999999999999999999999,
+    12,
+    3,
+    12
+   ],
+   "headers": [],
+   "footers": [
+    ""
+   ]
+  },
+  {
+   "text": "\t5|\ttabbed\n4|\n10|\u0e35thai mark\n\u001c11|sep\n999999999999999999999999|big\n9|\n2|  beta\n12|err\n42|def f(x):",
+   "body": "\ttabbed\n\n\u0e35thai mark\nsep\nbig\n\n  beta\nerr\ndef f(x):",
+   "prefixes": [
+    "\t5|",
+    "4|",
+    "10|",
+    "\u001c11|",
+    "999999999999999999999999|",
+    "9|",
+    "2|",
+    "12|",
+    "42|"
+   ],
+   "line_nos": [
+    5,
+    4,
+    10,
+    11,
+    999999999999999999999999,
+    9,
+    2,
+    12,
+    42
+   ],
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "6|\tlead tab\n",
+   "body": "6|\tlead tab\n",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "9|\n",
+   "body": "9|\n",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  },
+  {
+   "text": "1|alpha\n42|def f(x):\n4|",
+   "body": "1|alpha\n42|def f(x):\n4|",
+   "prefixes": null,
+   "line_nos": null,
+   "headers": [],
+   "footers": []
+  }
+ ]
+}

@@ -17,6 +17,7 @@ from typing import Any
 
 try:
     from .signals import (
+        _FAST,
         adaptive_tool_head,
         fast_json_loads,
         tok_pair as _tok_pair,
@@ -26,6 +27,7 @@ try:
     from .ccr import put as _ccr_put
 except ImportError:  # standalone (non-package) execution
     from signals import (  # type: ignore
+        _FAST,
         adaptive_tool_head,
         fast_json_loads,
         tok_pair as _tok_pair,
@@ -57,6 +59,8 @@ _READ_FILE_TOOLS = frozenset({
 _DEFAULT_LIMIT_FLOOR = 500   # Hermes default limit=2000; an explicit slice <500 is targeted
 _FILE_KEEP_TURNS = 8         # file bodies stay relevant far longer than 2 tool steps
 _ANTI_POISON_MAX = 1         # full-body escapes per (path, content digest), per session
+# Spec regex for the Rust unwrap_numbered_lines (pinned by
+# tests/test_unwrap_numbered_rust.py); the implementation lives in trimtok_fast.
 _NUMBERED_LINE_RE = re.compile(r"^(\s*(\d+)\|)(.*)$")
 _LOCKFILE_NAMES = frozenset({
     "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "cargo.lock",
@@ -111,40 +115,16 @@ def _unwrap_numbered_lines(
     detector and makes every re-read look like a full-file change, so the 3-tier
     engine has to look at the raw source and re-attach the original numbers.
     Raw (unnumbered) payloads are returned untouched.
+
+    Rust `trimtok_fast.unwrap_numbered_lines` does the work; it returns the line
+    numbers as digit strings, converted here because CPython `int()` accepts
+    Unicode Nd digits and arbitrary length. Lone surrogates decode to `?` at the
+    boundary like every other entry point.
     """
-    lines = text.split("\n")
-    if len(lines) < 4:
-        return text, None, None, [], []
-    sample = [ln for ln in lines[:12] if ln.strip()]
-    matches = sum(1 for ln in sample if _NUMBERED_LINE_RE.match(ln))
-    if matches < max(2, len(sample) // 2):
-        return text, None, None, [], []
-    first_idx = -1
-    last_idx = -1
-    for i, ln in enumerate(lines):
-        if _NUMBERED_LINE_RE.match(ln):
-            if first_idx == -1:
-                first_idx = i
-            last_idx = i
-    if first_idx == -1 or last_idx - first_idx < 3:
-        return text, None, None, [], []
-    headers = lines[:first_idx]
-    footers = lines[last_idx + 1:]
-    prefixes: list[str] = []
-    line_nos: list[int] = []
-    raw_lines: list[str] = []
-    for i in range(first_idx, last_idx + 1):
-        m = _NUMBERED_LINE_RE.match(lines[i])
-        if m:
-            prefixes.append(m.group(1))
-            line_nos.append(int(m.group(2)))
-            raw_lines.append(m.group(3))
-        else:
-            prev_no = line_nos[-1] if line_nos else 1
-            prefixes.append("")
-            line_nos.append(prev_no)
-            raw_lines.append(lines[i])
-    return "\n".join(raw_lines), prefixes, line_nos, headers, footers
+    body, prefixes, nos, headers, footers = _FAST.unwrap_numbered_lines(text)
+    if nos is None:
+        return body, None, None, headers, footers
+    return body, prefixes, [int(x) for x in nos], headers, footers
 
 
 def _is_targeted_slice(
