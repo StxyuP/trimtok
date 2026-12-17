@@ -605,6 +605,15 @@ pub fn hunk_hdr_re() -> &'static Regex {
 /// length comparison in this port goes through here, otherwise a multibyte
 /// context line changes both the budget truncation and the "did it shrink?"
 /// verdict.
+///
+/// The cost model, in one place:
+/// - **Bytes inside**: slicing, splitting, `find`/`starts_with`, hashing and
+///   storage are byte operations (UTF-8 byte offsets, no conversion).
+/// - **Code points at the contract**: every number a caller compares against a
+///   threshold or ships as a "chars saved" figure is `char_len` (Python `len`).
+/// - **Never `str::len()` for a contract number**: a Thai line of 10 chars is
+///   30 bytes, so a byte gate flips the verdict (`tests/test_char_len_cost_model.py`
+///   pins the boundary cases).
 pub fn char_len(s: &str) -> usize {
     s.chars().count()
 }

@@ -90,6 +90,21 @@ explicit fail-open on `Deadline`. `cargo test -p trimtok-core`: 7 passed (3 new)
 CCR in Rust, which the Phase 5 gate measured as not justified), and a placeholder `Config`/`Engine`
 with no consumer is clutter. Revisit only if a CLI lands.
 
+## Q4 — byte vs code-point cost model (landed 2026-12-17)
+
+`char_len`'s doc in `trimtok-core` states the rule: bytes inside (slicing, hashing, storage), code
+points for every threshold and every shipped "chars saved" number, never `str::len()` for a contract
+number. Audit of the length gates found no byte-count bug (10 Thai chars = 30 bytes -> 0 groups in
+`fold_templates`; 70 Thai chars = 210 bytes still a "short" line in `fold_repeats`; `fault_sig`'s
+20-char gate counts characters). `tests/test_char_len_cost_model.py` (3 passed) pins the boundaries.
+
+## Q5 — rayon (measured, deferred)
+
+0.77 MB / 12,000-line payload: `fold_repeats` 85.2 ms, FFI floor (`fault_batch`, same list-of-str
+crossing) 12.1 ms, `normalize_batch` 6.5 ms -> the loop is Rust-compute bound at that size. But the
+24.5k-line eval corpus averages 2.8 ms per call, so parallelism only pays for payloads >= ~0.75 MB.
+Deferred until a real payload that size is measured; no nondeterminism for a rare case.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->
