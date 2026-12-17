@@ -77,6 +77,19 @@ a trailing `\n`) and exports `WS`, `WS_COMPACT`, `WORD`, `CI_I`, `CI_S`, `CI_K`.
 `regex`'s `\w` accepts it; the three case folds match; and a source scan rejects a third
 whitespace spelling (31 classes in lib.rs). Gate 32/32; suite 410 passed, 1 skipped.
 
+## Q2 — error model (landed 2026-12-17, part 1)
+
+`trimtok-core/src/error.rs`: `TtError { Deadline, BadInput(&'static str), Io(io::Error) }`.
+The deadline-aware entry points and `deadline_tick` take `Option<&dyn Fn() -> Result<(), TtError>>`
+instead of a generic `E`; the adapter maps `TtError` in one place (`tt_err_to_pyerr`) and stashes
+the original Python TimeoutError so `Deadline` re-raises it unchanged. `group_search_hits` keeps its
+explicit fail-open on `Deadline`. `cargo test -p trimtok-core`: 7 passed (3 new);
+`tests/test_tt_error_deadline.py`: 4 passed; gate 32/32; suite 414 passed, 1 skipped.
+
+**Config / Engine: deferred, not built.** No real consumer exists until the CLI verbs (blocked on
+CCR in Rust, which the Phase 5 gate measured as not justified), and a placeholder `Config`/`Engine`
+with no consumer is clutter. Revisit only if a CLI lands.
+
 ## Suggested order
 
 Q1 (biggest measured win, smallest surface) -> Q6 (cheap cleanup while the code is fresh) ->

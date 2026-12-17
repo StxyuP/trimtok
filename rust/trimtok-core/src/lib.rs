@@ -1,4 +1,6 @@
 pub mod dialect;
+pub mod error;
+pub use error::TtError;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -2219,14 +2221,14 @@ pub struct SearchHit {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn search_flush_seg<E>(
+pub fn search_flush_seg(
     out: &mut Vec<String>,
     seg_path: &mut Option<String>,
     seg_had_header: &mut bool,
     seg_hits: &mut Vec<SearchHit>,
     owner: &str,
-    deadline: Option<&dyn Fn() -> Result<(), E>>,
-) -> Result<(), E> {
+    deadline: Option<&dyn Fn() -> Result<(), TtError>>,
+) -> Result<(), TtError> {
     if let Some(p) = seg_path.take() {
         let rendered = search_render_segment(&p, seg_hits, owner, deadline, *seg_had_header)?;
         out.extend(rendered);
@@ -2257,13 +2259,13 @@ pub fn search_flush_run(
     run.clear();
 }
 
-pub fn search_render_segment<E>(
+pub fn search_render_segment(
     path: &str,
     hits: &[SearchHit],
     owner: &str,
-    deadline: Option<&dyn Fn() -> Result<(), E>>,
+    deadline: Option<&dyn Fn() -> Result<(), TtError>>,
     had_header: bool,
-) -> Result<Vec<String>, E> {
+) -> Result<Vec<String>, TtError> {
     let raw: Vec<String> = hits.iter().map(|h| h.raw.clone()).collect();
     let n = hits.len();
     if n <= SEARCH_KEEP_ALL {
@@ -2343,11 +2345,11 @@ pub fn search_render_segment<E>(
     Ok(res)
 }
 
-pub fn group_search_hits_impl<E>(
+pub fn group_search_hits_impl(
     text: &str,
     owner: Option<&str>,
-    deadline: Option<&dyn Fn() -> Result<(), E>>,
-) -> Result<Option<(String, i64)>, E> {
+    deadline: Option<&dyn Fn() -> Result<(), TtError>>,
+) -> Result<Option<(String, i64)>, TtError> {
     if !looks_search_shaped_str(text) {
         return Ok(None);
     }
@@ -2711,10 +2713,10 @@ pub fn unwrap_numbered_lines_impl(
 
 /// Deadline hook for the long-running folds and search grouping. Core stays
 /// free of Python types: the adapter passes a closure that calls
-/// `deadline.check()`, so a Python TimeoutError still travels out through `E`
-/// and the old fail-open contract is unchanged.
+/// `deadline.check()` and maps the Python TimeoutError to [`TtError::Deadline`];
+/// the adapter re-raises the original exception when it maps back.
 #[inline]
-pub fn deadline_tick<E>(deadline: Option<&dyn Fn() -> Result<(), E>>) -> Result<(), E> {
+pub fn deadline_tick(deadline: Option<&dyn Fn() -> Result<(), TtError>>) -> Result<(), TtError> {
     match deadline {
         Some(d) => d(),
         None => Ok(()),
@@ -2722,10 +2724,10 @@ pub fn deadline_tick<E>(deadline: Option<&dyn Fn() -> Result<(), E>>) -> Result<
 }
 
 /// Port of core._fold_templates (Phase 2c).
-pub fn fold_templates_impl<E>(
+pub fn fold_templates_impl(
     flagged: &[(String, bool)],
-    deadline: Option<&dyn Fn() -> Result<(), E>>,
-) -> Result<(Vec<(String, bool)>, i64, i64), E> {
+    deadline: Option<&dyn Fn() -> Result<(), TtError>>,
+) -> Result<(Vec<(String, bool)>, i64, i64), TtError> {
     let mut group_index: HashMap<String, usize> = HashMap::new();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let ex = exempt_re();
@@ -2799,10 +2801,10 @@ pub fn fold_templates_impl<E>(
 
 
 /// Port of core._fold_repeats (Phase 2c).
-pub fn fold_repeats_impl<E>(
+pub fn fold_repeats_impl(
     flagged: &[(String, bool)],
-    deadline: Option<&dyn Fn() -> Result<(), E>>,
-) -> Result<(Vec<(String, bool)>, i64), E> {
+    deadline: Option<&dyn Fn() -> Result<(), TtError>>,
+) -> Result<(Vec<(String, bool)>, i64), TtError> {
     let n = flagged.len();
     let mut norms_all: Vec<String> = Vec::new();
     if n > 0 {
@@ -2884,3 +2886,36 @@ pub fn fold_repeats_impl<E>(
     Ok((out, hidden))
 }
 
+
+#[cfg(test)]
+mod tt_error_tests {
+    use super::*;
+
+    fn deadline_closure() -> impl Fn() -> Result<(), TtError> {
+        || Err(TtError::Deadline)
+    }
+
+    #[test]
+    fn deadline_tick_propagates_tt_error_deadline() {
+        let f = deadline_closure();
+        let d: Option<&dyn Fn() -> Result<(), TtError>> = Some(&f);
+        assert!(matches!(deadline_tick(d), Err(TtError::Deadline)));
+        assert!(deadline_tick(None).is_ok());
+    }
+
+    #[test]
+    fn fold_repeats_and_templates_return_deadline_when_the_tick_fires() {
+        let flagged = vec![("a long enough line to normalize here".to_string(), false); 4];
+        let f = deadline_closure();
+        let d: Option<&dyn Fn() -> Result<(), TtError>> = Some(&f);
+        assert!(matches!(fold_repeats_impl(&flagged, d), Err(TtError::Deadline)));
+        assert!(matches!(fold_templates_impl(&flagged, d), Err(TtError::Deadline)));
+    }
+
+    #[test]
+    fn tt_error_displays_and_wraps_io() {
+        let io = TtError::from(std::io::Error::new(std::io::ErrorKind::Other, "disk gone"));
+        assert!(io.to_string().contains("disk gone"));
+        assert!(TtError::BadInput("empty").to_string().contains("empty"));
+    }
+}

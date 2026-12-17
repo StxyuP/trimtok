@@ -5,13 +5,49 @@
 //! (`py_lines`, `wtf8_lossy_1to1`) and delegates the logic to `trimtok_core`.
 
 use pyo3::prelude::*;
+use std::cell::RefCell;
 use trimtok_core::{
     fault_batch_lines, fault_line, fault_sig_batch_lines,
     group_search_hits_impl, is_exempt_str, looks_search_shaped_str, looks_secret_str,
     normalize_batch_lines, prune_js_lines, prune_python_lines, prune_test_runner_str,
-    template_scan_batch2_lines, unwrap_numbered_lines_impl, FOLD_SECTION_HEAD_KEEP,
+    template_scan_batch2_lines, unwrap_numbered_lines_impl, TtError, FOLD_SECTION_HEAD_KEEP,
     FOLD_SECTION_MIN_LINES, FOLD_SECTION_TAIL_KEEP,
 };
+
+/// The one place a core error becomes a Python exception.
+fn tt_err_to_pyerr(e: TtError) -> PyErr {
+    match e {
+        TtError::Deadline => pyo3::exceptions::PyTimeoutError::new_err("Trimtok deadline exceeded"),
+        TtError::BadInput(m) => pyo3::exceptions::PyValueError::new_err(m),
+        TtError::Io(e) => pyo3::exceptions::PyOSError::new_err(e.to_string()),
+    }
+}
+
+/// Deadline closure for the core hooks: calls `deadline.check()` and maps the
+/// Python TimeoutError to `TtError::Deadline`, keeping the original exception
+/// in `stash` so the adapter can re-raise it unchanged.
+fn deadline_closure<'a>(
+    deadline: Option<&'a Bound<'_, PyAny>>,
+    stash: &'a RefCell<Option<PyErr>>,
+) -> impl Fn() -> Result<(), TtError> + 'a {
+    move || {
+        if let Some(dl) = deadline {
+            if let Err(e) = dl.call_method0("check") {
+                *stash.borrow_mut() = Some(e);
+                return Err(TtError::Deadline);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Re-raise the stashed Python exception for `Deadline`, else map the core error.
+fn deadline_err(stash: &RefCell<Option<PyErr>>) -> PyErr {
+    stash
+        .borrow_mut()
+        .take()
+        .unwrap_or_else(|| tt_err_to_pyerr(TtError::Deadline))
+}
 
 fn py_lines(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut out = Vec::with_capacity(lines.len().unwrap_or(0));
@@ -222,16 +258,18 @@ fn group_search_hits(
         Ok(s) => s,
         Err(_) => return Ok((text.clone().unbind(), 0)),
     };
-    let check = || check_deadline(deadline);
-    let dl: Option<&dyn Fn() -> PyResult<()>> = if deadline.is_some() { Some(&check) } else { None };
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
     match group_search_hits_impl(src, owner.as_deref(), dl) {
         Ok(Some((new_text, saved))) => {
             Ok((pyo3::types::PyString::new(py, &new_text).unbind(), saved))
         }
         Ok(None) => Ok((text.clone().unbind(), 0)),
-        // Python wraps the whole body in `except Exception: return text, 0` —
-        // a deadline TimeoutError lands here too.
-        Err(_) => Ok((text.clone().unbind(), 0)),
+        // Fail-open once, at the adapter: a deadline hit ships the text as is
+        // (the Python body wraps this call in `except Exception: return text, 0`).
+        Err(TtError::Deadline) => Ok((text.clone().unbind(), 0)),
+        Err(other) => Err(tt_err_to_pyerr(other)),
     }
 }
 
@@ -334,13 +372,6 @@ fn py_flagged(flagged: &Bound<'_, PyAny>) -> PyResult<Vec<(String, bool)>> {
     Ok(out)
 }
 
-fn check_deadline(deadline: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    if let Some(dl) = deadline {
-        dl.call_method0("check")?;
-    }
-    Ok(())
-}
-
 /// Port of core._fold_templates (Phase 2c).
 #[pyfunction]
 #[pyo3(signature = (flagged, deadline = None))]
@@ -349,9 +380,13 @@ fn fold_templates(
     deadline: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Vec<(String, bool)>, i64, i64)> {
     let flagged = py_flagged(flagged)?;
-    let check = || check_deadline(deadline);
-    let dl: Option<&dyn Fn() -> PyResult<()>> = if deadline.is_some() { Some(&check) } else { None };
-    trimtok_core::fold_templates_impl(&flagged, dl)
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
+    trimtok_core::fold_templates_impl(&flagged, dl).map_err(|e| match e {
+        TtError::Deadline => deadline_err(&stash),
+        other => tt_err_to_pyerr(other),
+    })
 }
 
 /// Port of core._fold_repeats (Phase 2c).
@@ -362,9 +397,13 @@ fn fold_repeats(
     deadline: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Vec<(String, bool)>, i64)> {
     let flagged = py_flagged(flagged)?;
-    let check = || check_deadline(deadline);
-    let dl: Option<&dyn Fn() -> PyResult<()>> = if deadline.is_some() { Some(&check) } else { None };
-    trimtok_core::fold_repeats_impl(&flagged, dl)
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() { Some(&check) } else { None };
+    trimtok_core::fold_repeats_impl(&flagged, dl).map_err(|e| match e {
+        TtError::Deadline => deadline_err(&stash),
+        other => tt_err_to_pyerr(other),
+    })
 }
 
 #[pymodule]
