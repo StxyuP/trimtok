@@ -232,5 +232,54 @@ class TestFixAccuracyBenchmarkCanFail(unittest.TestCase):
         self.assertEqual(fa.extract_line("```\n7| x = 1\n```", 99, indent=""), " x = 1")
 
 
+class TestSecretShapesAreRustOwned(unittest.TestCase):
+    """looks_secret is Rust-only (Phase 2): the wrapper delegates, no Python copy."""
+
+    SHAPES = (
+        ("AKIA" + "A" * 16, r"\bAKIA[0-9A-Z]{16}\b"),
+        ("ghp_" + "a" * 20, r"\bgh[pousr]_[A-Za-z0-9]{"),
+        ("sk-" + "a" * 20, "\\bsk-[A-Za-z0-9_-]{20,}\\"),
+        ("xoxb-" + "a" * 10, r"\bxox[baprs]-[A-Za-z0-9-"),
+        ("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN [A-Z ]*PRIVAT"),
+        ("eyJ" + "a" * 10 + "." + "b" * 10 + ".", "\\beyJ[A-Za-z0-9_-]{10,}\\"),
+        ("password = hunter2hunter2", r"(?i)\b(?:password|passwd"),
+    )
+
+    def test_policy_keeps_no_python_secret_patterns(self):
+        from trimtok import policy
+
+        self.assertFalse(hasattr(policy, "_SECRET_VALUE_RES"))
+
+    def test_each_shape_returns_its_pattern_prefix(self):
+        for blob, want in self.SHAPES:
+            self.assertEqual(looks_secret(blob), want, blob)
+
+    def test_boundary_backtracks_and_unicode_folds_like_cpython(self):
+        # trailing \b makes the greedy sk- run end at '-' (CPython backtracks)
+        self.assertEqual(looks_secret("sk-" + "a" * 20 + "-bé"), "\\bsk-[A-Za-z0-9_-]{20,}\\")
+        self.assertEqual(looks_secret("sk-" + "a" * 20 + "bé"), "")
+        # Python \b: a combining mark (Mn) is NOT a word char
+        self.assertEqual(looks_secret("\u0e35" + "AKIA" + "A" * 16), r"\bAKIA[0-9A-Z]{16}\b")
+        # CPython (?i) folds ſ/İ/ĸ onto s/i/k; the port expands them by hand
+        self.assertEqual(looks_secret("paſſword = hunter2hunter2"), r"(?i)\b(?:password|passwd")
+        self.assertEqual(looks_secret("ap\u0130key = hunter2hunter2"), r"(?i)\b(?:password|passwd")
+        self.assertEqual(looks_secret("api_\u212aey = hunter2hunter2"), r"(?i)\b(?:password|passwd")
+
+    def test_lone_surrogates_keep_codepoint_indices(self):
+        s = "\ud800" * 1359 + "AKIA" + "A" * 16 + "\ud800" * 14000
+        self.assertEqual(looks_secret(s), r"\bAKIA[0-9A-Z]{16}\b")
+
+    def test_head_middle_tail_window_cut(self):
+        body = "INFO boot ok\n" * 1000
+        self.assertEqual(looks_secret(body), "")
+        self.assertEqual(looks_secret(body + "GITHUB_TOKEN=ghp_" + "a" * 30),
+                         r"\bgh[pousr]_[A-Za-z0-9]{")
+
+    def test_wrapper_delegates_to_the_extension(self):
+        from trimtok.signals import _FAST
+
+        self.assertEqual(_FAST.looks_secret("AKIA" + "A" * 16), r"\bAKIA[0-9A-Z]{16}\b")
+
+
 if __name__ == "__main__":
     unittest.main()

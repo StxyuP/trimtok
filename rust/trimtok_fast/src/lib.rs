@@ -2463,6 +2463,242 @@ fn group_search_hits(
 }
 
 
+// ---------------------------------------------------------------------------
+// Phase 2: policy.looks_secret
+// ---------------------------------------------------------------------------
+
+/// `policy._SECRET_VALUE_RES` — the seven inline secret shapes in the exact
+/// Python order. These strings are also what `looks_secret` returns on a hit
+/// (`rx.pattern[:24]`), so they are kept verbatim.
+const SECRET_PATTERNS: [&str; 7] = [
+    r"\bAKIA[0-9A-Z]{16}\b",
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}\b",
+    r"\bsk-[A-Za-z0-9_-]{20,}\b",
+    r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.",
+    r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*\S{8,}",
+];
+
+/// One compiled shape plus the `\b` facts the plain `regex` crate cannot
+/// express. The regex crate has no look-around and its `\b` counts `\p{M}` as
+/// a word char while CPython's `\w` does not, so boundaries are checked by
+/// hand (`py_boundary_at`) exactly like the `slot_sub` scanner.
+struct SecretShape {
+    re: Regex,
+    lb: bool,
+    rb: bool,
+    /// Shortest char length of a valid match (for a trailing `\b`, CPython's
+    /// greedy class run backtracks to a shorter end until the boundary holds).
+    min_chars: usize,
+}
+
+/// The last pattern's `(?i)` expanded by hand. CPython compares `getlower()`
+/// on both sides, which disagrees with the regex crate's Unicode simple case
+/// folding on exactly three letters — verified exhaustively over 0x110000
+/// codepoints for every letter in this alternation: `s` also matches U+017F,
+/// `i` also matches U+0130/U+0131, `k` also matches U+212A.
+const SECRET_PASSWORD_ALT: &str = concat!(
+    r"(?:[Pp][Aa][Ss\u{17f}][Ss\u{17f}][Ww][Oo][Rr][Dd]",
+    r"|[Pp][Aa][Ss\u{17f}][Ss\u{17f}][Ww][Dd]",
+    r"|[Ss\u{17f}][Ee][Cc][Rr][Ee][Tt]",
+    r"|[Aa][Pp][Ii\u{130}\u{131}][_-]?[Kk\u{212a}][Ee][Yy]",
+    r"|[Aa][Cc][Cc][Ee][Ss\u{17f}][Ss\u{17f}][_-]?[Tt][Oo][Kk\u{212a}][Ee][Nn])",
+);
+
+fn secret_shapes() -> &'static [SecretShape] {
+    static SHAPES: OnceLock<Vec<SecretShape>> = OnceLock::new();
+    SHAPES.get_or_init(|| {
+        // CPython `\s`/`\S` spelled out: the regex crate's `\s` is
+        // `\p{White_Space}`, which drops U+001C..U+001F (Python keeps them).
+        let pw = format!(
+            r"{alt}[{sp}]*[:=][{sp}]*[^{sp}]{{8,}}",
+            alt = SECRET_PASSWORD_ALT,
+            sp = PY_SPACE
+        );
+        let cores: [String; 7] = [
+            r"AKIA[0-9A-Z]{16}".to_string(),
+            r"gh[pousr]_[A-Za-z0-9]{20,}".to_string(),
+            r"sk-[A-Za-z0-9_-]{20,}".to_string(),
+            r"xox[baprs]-[A-Za-z0-9-]{10,}".to_string(),
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----".to_string(),
+            r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.".to_string(),
+            pw,
+        ];
+        // (leading \b, trailing \b, shortest valid match length in chars)
+        let flags: [(bool, bool, usize); 7] = [
+            (true, true, 20),  // AKIA + 16
+            (true, true, 24),  // gh[pousr]_ + 20
+            (true, true, 23),  // sk- + 20
+            (true, true, 15),  // xox[baprs]- (5) + 10
+            (false, false, 0),
+            (true, false, 0),
+            (true, false, 0),
+        ];
+        cores
+            .iter()
+            .zip(flags)
+            .map(|(core, (lb, rb, min_chars))| SecretShape {
+                re: Regex::new(core).expect("SECRET shape must compile"),
+                lb,
+                rb,
+                min_chars,
+            })
+            .collect()
+    })
+}
+
+/// CPython `\b` at a byte offset: word/non-word transition using Python `\w`.
+fn py_boundary_at(hay: &str, byte_idx: usize) -> bool {
+    py_word_before(hay, byte_idx) != py_word_after(hay, byte_idx)
+}
+
+fn secret_shape_hit(sh: &SecretShape, hay: &str) -> bool {
+    if !sh.lb && !sh.rb {
+        return sh.re.is_match(hay);
+    }
+    let mut pos = 0usize;
+    while pos <= hay.len() {
+        let Some(m) = sh.re.find_at(hay, pos) else {
+            return false;
+        };
+        let s = m.start();
+        if !sh.lb || py_boundary_at(hay, s) {
+            if !sh.rb {
+                return true;
+            }
+            // Trailing \b: a greedy class run may end on a non-word char
+            // ('-' or '_' in sk-/xox- shapes) and still need the boundary, so
+            // try the ends longest-first, exactly like CPython's backtracking.
+            let e = m.end();
+            let mut ends: Vec<usize> = hay[s..e].char_indices().map(|(i, _)| s + i).collect();
+            ends.push(e);
+            for k in (0..ends.len()).rev() {
+                if k < sh.min_chars {
+                    break;
+                }
+                if py_boundary_at(hay, ends[k]) {
+                    return true;
+                }
+            }
+        }
+        // CPython retries at the next char after a failed start position.
+        let Some(ch) = hay[s..].chars().next() else {
+            return false;
+        };
+        pos = s + ch.len_utf8();
+    }
+    false
+}
+
+/// Byte offsets of the requested char positions in `text` (len = targets.len()).
+fn char_byte_offsets(text: &str, targets: &[usize]) -> Vec<usize> {
+    let mut out = vec![usize::MAX; targets.len()];
+    let mut ci = 0usize;
+    for (bi, _) in text.char_indices() {
+        for (k, &t) in targets.iter().enumerate() {
+            if t == ci && out[k] == usize::MAX {
+                out[k] = bi;
+            }
+        }
+        ci += 1;
+    }
+    for (k, &t) in targets.iter().enumerate() {
+        if out[k] == usize::MAX && t == ci {
+            out[k] = text.len();
+        }
+    }
+    out
+}
+
+/// `policy.looks_secret`'s scan window: whole text up to `4 * head_chars`,
+/// otherwise head + "\n" + middle + "\n" + tail (all in code points).
+fn secret_window(text: &str, head_chars: usize) -> std::borrow::Cow<'_, str> {
+    let n = text.chars().count();
+    if n <= head_chars.saturating_mul(4) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mid = n / 2;
+    let half = head_chars / 2;
+    let tail_start = if head_chars == 0 { 0 } else { n - head_chars };
+    let offs = char_byte_offsets(text, &[head_chars, mid - half, mid + half, tail_start]);
+    std::borrow::Cow::Owned(format!(
+        "{}\n{}\n{}",
+        &text[..offs[0]],
+        &text[offs[1]..offs[2]],
+        &text[offs[3]..]
+    ))
+}
+
+fn looks_secret_str(text: &str, head_chars: usize) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let window = secret_window(text, head_chars);
+    for (i, sh) in secret_shapes().iter().enumerate() {
+        if secret_shape_hit(sh, &window) {
+            let p = SECRET_PATTERNS[i];
+            return p[..p.len().min(24)].to_string();
+        }
+    }
+    String::new()
+}
+
+/// WTF-8 (`encode("utf-8", "surrogatepass")`) decoded 1:1: each unpaired
+/// surrogate becomes one U+FFFD, so code-point indices and `\w`/`\s` classes
+/// stay identical to CPython (a surrogate is neither word nor space).
+/// PyO3's `to_string_lossy` cannot be used here: it turns one surrogate into
+/// three U+FFFD, which shifts every index and breaks the head/middle/tail cut.
+fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>) -> String {
+    let Ok(enc) = text.call_method1("encode", ("utf-8", "surrogatepass")) else {
+        return String::new();
+    };
+    let Ok(b) = enc.extract::<Vec<u8>>() else {
+        return String::new();
+    };
+    let mut out = String::with_capacity(b.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == 0xED
+            && i + 2 < b.len()
+            && (0xA0..=0xBF).contains(&b[i + 1])
+            && (0x80..=0xBF).contains(&b[i + 2])
+        {
+            out.push('\u{FFFD}');
+            i += 3;
+            continue;
+        }
+        match std::str::from_utf8(&b[i..]) {
+            Ok(rest) => {
+                out.push_str(rest);
+                break;
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                if valid > 0 {
+                    out.push_str(std::str::from_utf8(&b[i..i + valid]).expect("validated"));
+                    i += valid;
+                } else {
+                    out.push('\u{FFFD}');
+                    i += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Port of `policy.looks_secret` (Phase 2): matching shape name or "".
+#[pyfunction]
+#[pyo3(signature = (text, head_chars = 4096))]
+fn looks_secret(text: &Bound<'_, pyo3::types::PyString>, head_chars: usize) -> String {
+    match text.to_str() {
+        Ok(s) => looks_secret_str(s, head_chars),
+        Err(_) => looks_secret_str(&wtf8_lossy_1to1(text), head_chars),
+    }
+}
+
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -2486,5 +2722,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(prune_test_runner, m)?)?;
     m.add_function(wrap_pyfunction!(looks_search_shaped, m)?)?;
     m.add_function(wrap_pyfunction!(group_search_hits, m)?)?;
+    m.add_function(wrap_pyfunction!(looks_secret, m)?)?;
     Ok(())
 }

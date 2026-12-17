@@ -72,10 +72,25 @@ case-folding difference. Keep the plain `regex` crate and prove each rewrite by 
    | — | `skeleton.py` | 261 | 2 | **stays Python** — preserve CPython `ast` semantics; do not port |
 
    (`__init__.py` facade: 30 lines, 0 regexes, intentionally Python.)
-2. **Python hot paths still to review** — scalar `signals.is_fault_line`, `policy.py`,
-   `guard.py`, `filters.py`, `context_engine.py`, and `dedup.py`. The Rust fault batch
-   exists, but scalar fault classification is still Python; this is outstanding work,
-   not a fallback of a migrated API.
+2. **Python hot paths — in progress (Phase 2).** Warm-corpus attribution (32 payloads,
+   359.5 ms best of 5, `perf_counter` wrappers, no profiler) ranked: `policy.looks_secret`
+   61.4 ms (17.1%) > `core._fold_repeats` 31.0 ms > `signals.is_fault_line` 27.2 ms
+   (`_compute_fault` 26.0 ms) > `core._fold_templates` 23.5 ms >
+   `dedup_file_lane._unwrap_numbered_lines` 15.0 ms > `signals._surrogate_safe` 8.3 ms.
+
+   | order | target | state |
+   |---|---|---|
+   | 2a | `policy.looks_secret` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants caught 134 / 153 / 3,006; gate 32/32; isolated 56.98 -> 4.34 ms (13.1x), pipeline min 420.1 -> 308.9 ms |
+   | 2b | scalar `signals.is_fault_line` / `_compute_fault` | todo |
+   | 2c | `core._fold_repeats` / `_fold_templates` Python glue | todo |
+   | 2d | `dedup_file_lane._unwrap_numbered_lines` | todo |
+   | 2e | `signals._surrogate_safe` | todo |
+   | — | `guard.py`, `filters.py`, `context_engine.py`, `dedup.py` | measure before selecting |
+
+   The scalar fault path is outstanding work, not a fallback of a migrated API.
+   The old-era suites that patched `core.is_important` / `is_exempt` / `_FUZZY_AVAILABLE`
+   / `tok_pair` were deleted, so the batch fast paths' identity checks against those
+   callables are now dead and can be retired.
 3. **`ccr.py`** — review vault boundaries only if a measured correctness/type-safety case
    justifies porting; do not port for language uniformity.
 4. **Cold modules** (`report.py`, `cost.py`, `__main__.py`) — stay Python unless a measured

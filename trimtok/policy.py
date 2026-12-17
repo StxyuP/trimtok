@@ -19,6 +19,8 @@ import math
 import re
 from dataclasses import dataclass
 
+from .signals import _FAST
+
 # Paths whose content must never be rewritten: a masked secret is a broken
 # secret, and a reflowed policy file is a policy nobody can diff.
 _SECRET_PATH_RE = re.compile(
@@ -59,17 +61,10 @@ _EDIT_TOOLS = frozenset({
 })
 _DIFF_HEAD_RE = re.compile(r"^(?:diff --git |--- a/|\+\+\+ b/|@@ -\d)", re.M)
 
-# Inline secret shapes. Deliberately narrow: a false positive only costs one
-# uncompressed payload, a false negative leaks a credential into the CCR vault.
-_SECRET_VALUE_RES = (
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),                       # AWS access key id
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),             # GitHub tokens
-    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),                  # OpenAI-style
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),           # Slack
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),         # PEM
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."),  # JWT
-    re.compile(r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*\S{8,}"),
-)
+# Inline secret shapes live in Rust (`trimtok_fast.looks_secret`); the seven
+# patterns, in order, are documented in `rust/trimtok_fast/src/lib.rs`.
+# Deliberately narrow: a false positive only costs one uncompressed payload,
+# a false negative leaks a credential into the CCR vault.
 
 @dataclass(frozen=True)
 class Policy:
@@ -84,26 +79,10 @@ class Policy:
 
 
 def looks_secret(text: str, head_chars: int = 4096) -> str:
-    """Return the matching shape name, or '' when nothing looks like a secret.
-
-    Scans head, middle (on medium/large payloads), and tail so credentials buried
-    in the middle or end of env dumps/configs cannot leak into the CCR vault.
-    """
+    """Return the matching shape name (`pattern[:24]`), or '' when clean."""
     if not isinstance(text, str) or not text:
         return ""
-    n = len(text)
-    if n <= head_chars * 2:
-        window = text
-    elif n <= head_chars * 4:
-        window = text
-    else:
-        mid = n // 2
-        half = head_chars // 2
-        window = text[:head_chars] + "\n" + text[mid - half : mid + half] + "\n" + text[-head_chars:]
-    for rx in _SECRET_VALUE_RES:
-        if rx.search(window):
-            return rx.pattern[:24]
-    return ""
+    return _FAST.looks_secret(text, head_chars)
 
 
 def classify(
