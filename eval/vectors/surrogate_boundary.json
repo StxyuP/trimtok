@@ -1,0 +1,1141 @@
+{
+ "note": "golden vectors for the surrogate boundary decoder (Phase 2e); expected values come from CPython encode('utf-8','replace') + the Rust entry points. High surrogates only: a high+low pair would merge in JSON.",
+ "cases": [
+  {
+   "lines": [
+    "timeout after 30s\t\t",
+    "[local-abcdef0123456789] \u0e35",
+    "\u00e9\u0e35"
+   ],
+   "normalize": [
+    "timeout after 30s",
+    "[local-abcdef0123456789] \u0e35",
+    "\u00e9\u0e35"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    true,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\tabc123"
+   ],
+   "normalize": [
+    "abc123"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u00e9ERROR: x",
+    "x2026-12-17T10:00:00Z \u0e35",
+    "\u0e35x"
+   ],
+   "normalize": [
+    "\u00e9ERROR: x",
+    "x2026-12-17T10:00:00Z \u0e35",
+    "\u0e35x"
+   ],
+   "fault_sig": [
+    "",
+    "x2026-12-17T10:00:00Z \u0e35",
+    ""
+   ],
+   "fault": [
+    true,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01"
+   ],
+   "normalize": [
+    "\u0e01"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "abc123\u00e9"
+   ],
+   "normalize": [
+    "abc123\u00e9"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u00e9",
+    "port 8080",
+    "timeout after 30s[local-abcdef0123456789] \u00e9"
+   ],
+   "normalize": [
+    "\u00e9",
+    "port 8080",
+    "timeout after 30s[local-abcdef0123456789] \u00e9"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "timeout after 30s[SESSION] \u00e9"
+   ],
+   "fault": [
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    false,
+    true,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "timeout after 30sok"
+   ],
+   "normalize": [
+    "timeout after 30sok"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    true
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\ud800"
+   ],
+   "normalize": [
+    "?"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01"
+   ],
+   "normalize": [
+    "\u0e01"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e35",
+    "abc123\ud800abc123"
+   ],
+   "normalize": [
+    "\u0e35",
+    "abc123?abc123"
+   ],
+   "fault_sig": [
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "port 8080\ud800\u0e35",
+    "\u0e01x"
+   ],
+   "normalize": [
+    "port 8080?\u0e35",
+    "\u0e01x"
+   ],
+   "fault_sig": [
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\t"
+   ],
+   "normalize": [
+    ""
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "abc123[12345] ",
+    "\t2026-12-17T10:00:00Z ",
+    "TRIMTOK_KEEP:yERROR: x \u0e01"
+   ],
+   "normalize": [
+    "abc123[12345]",
+    "2026-12-17T10:00:00Z",
+    "TRIMTOK_KEEP:yERROR: x \u0e01"
+   ],
+   "fault_sig": [
+    "",
+    "2026-12-17T10:00:00Z",
+    "TRIMTOK_KEEP:yERROR: x \u0e01"
+   ],
+   "fault": [
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    false,
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "[local-abcdef0123456789] ok"
+   ],
+   "normalize": [
+    "[local-abcdef0123456789] ok"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    true
+   ]
+  },
+  {
+   "lines": [
+    "ok\u00e9\u0e35timeout after 30s",
+    "[12345] TRIMTOK_KEEP:y2026-12-17T10:00:00Z ",
+    "\t\ud83dERROR: x",
+    "timeout after 30stimeout after 30s"
+   ],
+   "normalize": [
+    "ok\u00e9\u0e35timeout after 30s",
+    "TRIMTOK_KEEP:y2026-12-17T10:00:00Z",
+    "?ERROR: x",
+    "timeout after 30stimeout after 30s"
+   ],
+   "fault_sig": [
+    "ok\u00e9\u0e35timeout after 30s",
+    "TRIMTOK_KEEP:y2026-12-17T10:00:00Z",
+    "",
+    "timeout after 30stimeout after 30s"
+   ],
+   "fault": [
+    true,
+    false,
+    true,
+    true
+   ],
+   "exempt": [
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\ud800okport 8080",
+    "\u0e35\t[12345] x",
+    "\u0e35"
+   ],
+   "normalize": [
+    "?okport 8080",
+    "\u0e35\t[12345] x",
+    "\u0e35"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\t[12345] "
+   ],
+   "normalize": [
+    "[12345]"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "timeout after 30s\u0e35ok",
+    "x\ud800[12345] [12345] "
+   ],
+   "normalize": [
+    "timeout after 30s\u0e35ok",
+    "x?[12345] [12345]"
+   ],
+   "fault_sig": [
+    "timeout after 30s\u0e35ok",
+    ""
+   ],
+   "fault": [
+    true,
+    false
+   ],
+   "exempt": [
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "ERROR: x \u00e9x",
+    "\u0e35timeout after 30s\u0e01\t"
+   ],
+   "normalize": [
+    "ERROR: x \u00e9x",
+    "\u0e35timeout after 30s\u0e01"
+   ],
+   "fault_sig": [
+    "",
+    ""
+   ],
+   "fault": [
+    true,
+    true
+   ],
+   "exempt": [
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\ttimeout after 30sERROR: x",
+    "\u00e9port 8080"
+   ],
+   "normalize": [
+    "timeout after 30sERROR: x",
+    "\u00e9port 8080"
+   ],
+   "fault_sig": [
+    "timeout after 30sERROR: x",
+    ""
+   ],
+   "fault": [
+    true,
+    false
+   ],
+   "exempt": [
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "\ud83d2026-12-17T10:00:00Z \u0e35",
+    "[local-abcdef0123456789] "
+   ],
+   "normalize": [
+    "?2026-12-17T10:00:00Z \u0e35",
+    "[local-abcdef0123456789]"
+   ],
+   "fault_sig": [
+    "?2026-12-17T10:00:00Z \u0e35",
+    ""
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01\ud800\ud83d\ud83d",
+    " port 8080",
+    " TRIMTOK_KEEP:y\u00e9"
+   ],
+   "normalize": [
+    "\u0e01???",
+    "port 8080",
+    "TRIMTOK_KEEP:y\u00e9"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "port 8080\u00e9",
+    "\u0e01\u00e9[12345] ",
+    "timeout after 30s"
+   ],
+   "normalize": [
+    "port 8080\u00e9",
+    "\u0e01\u00e9[12345]",
+    "timeout after 30s"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "xport 8080",
+    "\ud800timeout after 30s",
+    "port 8080"
+   ],
+   "normalize": [
+    "xport 8080",
+    "?timeout after 30s",
+    "port 8080"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    true,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "[local-abcdef0123456789] port 8080[local-abcdef0123456789] ",
+    "port 8080"
+   ],
+   "normalize": [
+    "[local-abcdef0123456789] port 8080[local-abcdef0123456789]",
+    "port 8080"
+   ],
+   "fault_sig": [
+    "[SESSION] port 8080[SESSION]",
+    ""
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "okport 8080abc123",
+    "abc123",
+    "\u0e35\t"
+   ],
+   "normalize": [
+    "okport 8080abc123",
+    "abc123",
+    "\u0e35"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "ERROR: xERROR: x[12345] ",
+    "port 8080\ud800ok",
+    "[local-abcdef0123456789] ",
+    "\ud83d"
+   ],
+   "normalize": [
+    "ERROR: xERROR: x[12345]",
+    "port 8080?ok",
+    "[local-abcdef0123456789]",
+    "?"
+   ],
+   "fault_sig": [
+    "ERROR: xERROR: x[12345]",
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true,
+    true,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\t",
+    "[local-abcdef0123456789] \ud83d",
+    "\u0e01 ",
+    "TRIMTOK_KEEP:y2026-12-17T10:00:00Z TRIMTOK_KEEP:y"
+   ],
+   "normalize": [
+    "",
+    "[local-abcdef0123456789] ?",
+    "\u0e01",
+    "TRIMTOK_KEEP:y2026-12-17T10:00:00Z TRIMTOK_KEEP:y"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "",
+    "TRIMTOK_KEEP:y2026-12-17T10:00:00Z TRIMTOK_KEEP:y"
+   ],
+   "fault": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true,
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "\u00e9port 8080",
+    "\u00e9[12345] ",
+    "  \ud83dERROR: x"
+   ],
+   "normalize": [
+    "\u00e9port 8080",
+    "\u00e9[12345]",
+    "?ERROR: x"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01\u0e35\ud800",
+    "[12345] \u0e35\ud800ERROR: x",
+    "TRIMTOK_KEEP:y",
+    "\t"
+   ],
+   "normalize": [
+    "\u0e01\u0e35?",
+    "\u0e35?ERROR: x",
+    "TRIMTOK_KEEP:y",
+    ""
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    true,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    false,
+    true,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "[12345] [local-abcdef0123456789] abc123\u00e9"
+   ],
+   "normalize": [
+    "[local-abcdef0123456789] abc123\u00e9"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    true
+   ]
+  },
+  {
+   "lines": [
+    "abc123\u0e35",
+    "timeout after 30s[12345] abc123"
+   ],
+   "normalize": [
+    "abc123\u0e35",
+    "timeout after 30s[12345] abc123"
+   ],
+   "fault_sig": [
+    "",
+    "timeout after 30s[12345] abc123"
+   ],
+   "fault": [
+    false,
+    true
+   ],
+   "exempt": [
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "timeout after 30sTRIMTOK_KEEP:y",
+    "\u0e35port 8080"
+   ],
+   "normalize": [
+    "timeout after 30sTRIMTOK_KEEP:y",
+    "\u0e35port 8080"
+   ],
+   "fault_sig": [
+    "timeout after 30sTRIMTOK_KEEP:y",
+    ""
+   ],
+   "fault": [
+    true,
+    false
+   ],
+   "exempt": [
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01"
+   ],
+   "normalize": [
+    "\u0e01"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\t",
+    "\u0e01"
+   ],
+   "normalize": [
+    "",
+    "\u0e01"
+   ],
+   "fault_sig": [
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "TRIMTOK_KEEP:y"
+   ],
+   "normalize": [
+    "TRIMTOK_KEEP:y"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    true
+   ]
+  },
+  {
+   "lines": [
+    "[local-abcdef0123456789] ",
+    "x",
+    "timeout after 30sx\u0e35"
+   ],
+   "normalize": [
+    "[local-abcdef0123456789]",
+    "x",
+    "timeout after 30sx\u0e35"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e35[12345]  ",
+    "timeout after 30s",
+    " timeout after 30stimeout after 30s\ud800",
+    "[12345] "
+   ],
+   "normalize": [
+    "\u0e35[12345]",
+    "timeout after 30s",
+    "timeout after 30stimeout after 30s?",
+    ""
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "timeout after 30stimeout after 30s?",
+    ""
+   ],
+   "fault": [
+    false,
+    true,
+    true,
+    false
+   ],
+   "exempt": [
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "okabc123"
+   ],
+   "normalize": [
+    "okabc123"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "x",
+    "\ud800port 8080 ",
+    "\ud800TRIMTOK_KEEP:y\u0e01",
+    "\u00e9"
+   ],
+   "normalize": [
+    "x",
+    "?port 8080",
+    "?TRIMTOK_KEEP:y\u0e01",
+    "\u00e9"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "2026-12-17T10:00:00Z "
+   ],
+   "normalize": [
+    ""
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    false
+   ]
+  },
+  {
+   "lines": [
+    "\u0e01x",
+    "[local-abcdef0123456789] [12345] port 8080\u0e01"
+   ],
+   "normalize": [
+    "\u0e01x",
+    "[local-abcdef0123456789] [12345] port 8080\u0e01"
+   ],
+   "fault_sig": [
+    "",
+    "[SESSION] [12345] port 8080\u0e01"
+   ],
+   "fault": [
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "\ud83dTRIMTOK_KEEP:y[local-abcdef0123456789] \ud83d",
+    "port 8080",
+    "2026-12-17T10:00:00Z ",
+    "\ud800ERROR: xERROR: x"
+   ],
+   "normalize": [
+    "?TRIMTOK_KEEP:y[local-abcdef0123456789] ?",
+    "port 8080",
+    "",
+    "?ERROR: xERROR: x"
+   ],
+   "fault_sig": [
+    "?TRIMTOK_KEEP:y[SESSION] ?",
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false,
+    true
+   ],
+   "exempt": [
+    true,
+    true,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    " \t",
+    "2026-12-17T10:00:00Z abc123 \ud800",
+    "\ud83d"
+   ],
+   "normalize": [
+    "",
+    "abc123 ?",
+    "?"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "abc123port 8080",
+    "[12345] [12345] ",
+    " \u0e35[local-abcdef0123456789] ",
+    "2026-12-17T10:00:00Z port 8080abc1232026-12-17T10:00:00Z "
+   ],
+   "normalize": [
+    "abc123port 8080",
+    "[12345]",
+    "\u0e35[local-abcdef0123456789]",
+    "port 8080abc1232026-12-17T10:00:00Z"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "",
+    "port 8080abc1232026-12-17T10:00:00Z"
+   ],
+   "fault": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    true,
+    true
+   ]
+  },
+  {
+   "lines": [
+    "ok\ud83dport 8080[12345] ",
+    "ERROR: x",
+    "\u00e9\u0e35",
+    "ok\u0e01"
+   ],
+   "normalize": [
+    "ok?port 8080[12345]",
+    "ERROR: x",
+    "\u00e9\u0e35",
+    "ok\u0e01"
+   ],
+   "fault_sig": [
+    "",
+    "",
+    "",
+    ""
+   ],
+   "fault": [
+    false,
+    true,
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    false,
+    false
+   ]
+  },
+  {
+   "lines": [
+    "port 8080"
+   ],
+   "normalize": [
+    "port 8080"
+   ],
+   "fault_sig": [
+    ""
+   ],
+   "fault": [
+    false
+   ],
+   "exempt": [
+    true
+   ]
+  },
+  {
+   "lines": [
+    "[local-abcdef0123456789] port 8080x\t",
+    "\u00e9TRIMTOK_KEEP:ytimeout after 30s",
+    "\t[12345] \ud800"
+   ],
+   "normalize": [
+    "[local-abcdef0123456789] port 8080x",
+    "\u00e9TRIMTOK_KEEP:ytimeout after 30s",
+    "[12345] ?"
+   ],
+   "fault_sig": [
+    "[SESSION] port 8080x",
+    "\u00e9TRIMTOK_KEEP:ytimeout after 30s",
+    ""
+   ],
+   "fault": [
+    false,
+    false,
+    false
+   ],
+   "exempt": [
+    true,
+    false,
+    false
+   ]
+  }
+ ]
+}

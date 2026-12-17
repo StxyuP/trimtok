@@ -273,10 +273,33 @@ fn fault_line(line: &str) -> bool {
     error_re().is_match(&probe)
 }
 
+/// Collect a Python list of str into Rust strings. Lone surrogates cannot cross
+/// as `&str`; each becomes `?` exactly like the CPython `encode("utf-8",
+/// "replace")` that `signals._surrogate_safe` used to run in Python.
+fn py_lines(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    let mut out = Vec::with_capacity(lines.len().unwrap_or(0));
+    for item in lines.try_iter()? {
+        let item = item?;
+        let s = item
+            .cast::<pyo3::types::PyString>()
+            .map_err(|_| pyo3::exceptions::PyTypeError::new_err("expected str"))?;
+        out.push(match s.to_str() {
+            Ok(v) => v.to_owned(),
+            Err(_) => wtf8_lossy_1to1(s, '?'),
+        });
+    }
+    Ok(out)
+}
+
+fn fault_batch_lines(lines: &[String]) -> Vec<bool> {
+    lines.iter().map(|l| fault_line(l)).collect()
+}
+
 /// Batch verdicts for a whole payload (t13). One FFI crossing.
 #[pyfunction]
-fn fault_batch(lines: Vec<String>) -> Vec<bool> {
-    lines.iter().map(|l| fault_line(l)).collect()
+fn fault_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+    let lines = py_lines(lines)?;
+    Ok(fault_batch_lines(&lines))
 }
 
 /// Port of signals.is_fault_line (Phase 2b): single-line fault verdict.
@@ -286,7 +309,7 @@ fn is_fault_line(text: &Bound<'_, pyo3::types::PyString>) -> bool {
     match text.to_str() {
         Ok(s) => !s.is_empty() && fault_line(s),
         Err(_) => {
-            let owned = wtf8_lossy_1to1(text);
+            let owned = wtf8_lossy_1to1(text, '\u{FFFD}');
             !owned.is_empty() && fault_line(&owned)
         }
     }
@@ -354,7 +377,14 @@ fn lev_normalized_similarity(a: &str, b: &str) -> f64 {
 
 /// Faithful port of signals.is_exempt: TRIMTOK_KEEP prefix OR exempt regex.
 #[pyfunction]
-fn is_exempt(line: &str) -> bool {
+fn is_exempt(text: &Bound<'_, pyo3::types::PyString>) -> bool {
+    match text.to_str() {
+        Ok(line) => is_exempt_str(line),
+        Err(_) => is_exempt_str(&wtf8_lossy_1to1(text, '?')),
+    }
+}
+
+fn is_exempt_str(line: &str) -> bool {
     if line.starts_with("TRIMTOK_KEEP:") {
         return true;
     }
@@ -466,9 +496,11 @@ fn slot_sub(line: &str) -> String {
 /// raw_lines.len() == norm_lines.len() (enforced by zipping).
 #[pyfunction]
 fn template_scan_batch2(
-    raw_lines: Vec<String>,
-    norm_lines: Vec<String>,
-) -> (Vec<bool>, Vec<bool>, Vec<String>) {
+    raw_lines: &Bound<'_, PyAny>,
+    norm_lines: &Bound<'_, PyAny>,
+) -> PyResult<(Vec<bool>, Vec<bool>, Vec<String>)> {
+    let raw_lines = py_lines(raw_lines)?;
+    let norm_lines = py_lines(norm_lines)?;
     let ex = exempt_re();
     let vl = value_line_re();
     let n = raw_lines.len().min(norm_lines.len());
@@ -480,29 +512,31 @@ fn template_scan_batch2(
         value.push(vl.is_match(raw));
         slots.push(slot_sub(norm));
     }
-    (exempt, value, slots)
+    Ok((exempt, value, slots))
 }
 
 /// Port of core._normalize_line for a whole payload (t12). One FFI crossing.
 #[pyfunction]
-fn normalize_batch(lines: Vec<String>) -> Vec<String> {
-    lines.iter().map(|l| normalize_line(l)).collect()
+fn normalize_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    let lines = py_lines(lines)?;
+    Ok(lines.iter().map(|l| normalize_line(l)).collect())
 }
 
 /// Port of core._fault_sig for a whole payload (t12). One FFI crossing.
 #[pyfunction]
-fn fault_sig_batch(lines: Vec<String>) -> Vec<String> {
-    lines.iter().map(|l| fault_sig(l)).collect()
+fn fault_sig_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    let lines = py_lines(lines)?;
+    Ok(lines.iter().map(|l| fault_sig(l)).collect())
 }
 
 /// RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12).
-/// pairs: Vec<(usize, usize)> index pairs into `strings`. Verdicts only:
-/// callers compare against the 0.85 fold threshold, so returning the raw
-/// ratio rounded to f64 is enough — difflib remains the no-Rust path.
+/// pairs: index pairs into `strings`; callers compare against the 0.85 fold
+/// threshold, so the raw ratio as f64 is enough.
 #[pyfunction]
-fn fuzzy_batch(strings: Vec<String>, pairs: Vec<(usize, usize)>) -> Vec<f64> {
+fn fuzzy_batch(strings: &Bound<'_, PyAny>, pairs: Vec<(usize, usize)>) -> PyResult<Vec<f64>> {
+    let strings = py_lines(strings)?;
     let n = strings.len();
-    pairs
+    Ok(pairs
         .iter()
         .map(|&(a, b)| {
             if a >= n || b >= n {
@@ -511,7 +545,7 @@ fn fuzzy_batch(strings: Vec<String>, pairs: Vec<(usize, usize)>) -> Vec<f64> {
                 lev_normalized_similarity(&strings[a], &strings[b])
             }
         })
-        .collect()
+        .collect())
 }
 
 /// Python `str.split()` whitespace: Unicode White_Space **plus** U+001C..U+001F,
@@ -2316,8 +2350,7 @@ fn search_render_segment(
     if n > 0 {
         keep.insert(n - 1);
     }
-    // `_fault_batch(raw)` — the t13 Rust verdict port, called in-process.
-    let fault_flags = fault_batch(raw.clone());
+    let fault_flags = fault_batch_lines(&raw);
     for (i, line) in raw.iter().enumerate() {
         if line.starts_with("TRIMTOK_KEEP:") || fault_flags.get(i).copied().unwrap_or(false) {
             keep.insert(i);
@@ -2696,11 +2729,12 @@ fn looks_secret_str(text: &str, head_chars: usize) -> String {
 }
 
 /// WTF-8 (`encode("utf-8", "surrogatepass")`) decoded 1:1: each unpaired
-/// surrogate becomes one U+FFFD, so code-point indices and `\w`/`\s` classes
-/// stay identical to CPython (a surrogate is neither word nor space).
-/// PyO3's `to_string_lossy` cannot be used here: it turns one surrogate into
-/// three U+FFFD, which shifts every index and breaks the head/middle/tail cut.
-fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>) -> String {
+/// surrogate becomes one `repl` char, so code-point indices and `\w`/`\s`
+/// classes stay identical to CPython. PyO3's `to_string_lossy` cannot be used
+/// here: it turns one surrogate into three U+FFFD, which shifts every index.
+/// `repl` is U+FFFD where CPython keeps the raw code point, and `?` where the
+/// Python side called `encode("utf-8", "replace")`.
+fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>, repl: char) -> String {
     let Ok(enc) = text.call_method1("encode", ("utf-8", "surrogatepass")) else {
         return String::new();
     };
@@ -2715,7 +2749,7 @@ fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>) -> String {
             && (0xA0..=0xBF).contains(&b[i + 1])
             && (0x80..=0xBF).contains(&b[i + 2])
         {
-            out.push('\u{FFFD}');
+            out.push(repl);
             i += 3;
             continue;
         }
@@ -2730,7 +2764,7 @@ fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>) -> String {
                     out.push_str(std::str::from_utf8(&b[i..i + valid]).expect("validated"));
                     i += valid;
                 } else {
-                    out.push('\u{FFFD}');
+                    out.push(repl);
                     i += 1;
                 }
             }
@@ -2745,7 +2779,7 @@ fn wtf8_lossy_1to1(text: &Bound<'_, pyo3::types::PyString>) -> String {
 fn looks_secret(text: &Bound<'_, pyo3::types::PyString>, head_chars: usize) -> String {
     match text.to_str() {
         Ok(s) => looks_secret_str(s, head_chars),
-        Err(_) => looks_secret_str(&wtf8_lossy_1to1(text), head_chars),
+        Err(_) => looks_secret_str(&wtf8_lossy_1to1(text, '\u{FFFD}'), head_chars),
     }
 }
 

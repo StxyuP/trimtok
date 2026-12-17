@@ -84,10 +84,12 @@ case-folding difference. Keep the plain `regex` crate and prove each rewrite by 
    | 2b | scalar `signals.is_fault_line` / `_compute_fault` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants 1,460 / 959 / 2,445; verdict 0/12,053 corpus lines; isolated 170.54 -> 24.52 ms (7.0x) |
    | 2c | `core._fold_repeats` / `_fold_templates` Python glue | todo |
    | 2d | `dedup_file_lane._unwrap_numbered_lines` | todo |
-   | 2e | `signals._surrogate_safe` | todo |
+   | 2e | `signals._surrogate_safe` | **done** — deleted; batch entry points decode 1:1 (`?` per surrogate); 20,000 fuzz / 0 mismatches, mutant 15,368/20,000; vectors `eval/vectors/surrogate_boundary.json`; wall 248.6 -> 233.3 ms |
    | — | `guard.py`, `filters.py`, `context_engine.py`, `dedup.py` | measure before selecting |
 
-   The scalar fault path is outstanding work, not a fallback of a migrated API.
+   Phase 2e froze the first golden-vector file (`eval/vectors/surrogate_boundary.json`):
+   freeze vectors from CPython, iterate on a probe, run the full 20,000-case fuzz once per
+   phase before commit.
    The old-era suites that patched `core.is_important` / `is_exempt` / `_FUZZY_AVAILABLE`
    / `tok_pair` were deleted, so the batch fast paths' identity checks against those
    callables are now dead and can be retired.

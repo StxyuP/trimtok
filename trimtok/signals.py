@@ -57,18 +57,6 @@ def _load_fast() -> Any:
 _FAST = _load_fast()
 
 
-def _surrogate_safe(lines: list[str]) -> list[str]:
-    """Return lines encodable to UTF-8; lone surrogates become U+FFFD."""
-    safe: list[str] = []
-    for _l in lines:
-        try:
-            _l.encode("utf-8")
-            safe.append(_l)
-        except UnicodeEncodeError:
-            safe.append(_l.encode("utf-8", "replace").decode("utf-8"))
-    return safe
-
-
 def _scan_batch2(
     raw_lines: list[str], norm_lines: list[str]
 ) -> tuple[list[bool], list[bool], list[str]]:
@@ -80,29 +68,27 @@ def _scan_batch2(
     """
     if len(raw_lines) != len(norm_lines):
         raise ValueError("_scan_batch2 requires equal-length raw/norm inputs")
-    return _FAST.template_scan_batch2(
-        _surrogate_safe(raw_lines), _surrogate_safe(norm_lines)
-    )
+    return _FAST.template_scan_batch2(raw_lines, norm_lines)
 
 
 def _normalize_batch(lines: list[str]) -> list[str]:
     """Port of core._normalize_line (t12): strip ts/pid prefixes, then trim."""
-    return _FAST.normalize_batch(_surrogate_safe(lines))
+    return _FAST.normalize_batch(lines)
 
 
 def _fault_sig_batch(lines: list[str]) -> list[str]:
     """Port of core._fault_sig (t12): normalize + session-id replace, len gate."""
-    return _FAST.fault_sig_batch(_surrogate_safe(lines))
+    return _FAST.fault_sig_batch(lines)
 
 
 def _fuzzy_batch(strings: list[str], pairs: list[tuple[int, int]]) -> list[float]:
     """RapidFuzz Levenshtein.normalized_similarity for requested pairs (t12)."""
-    return _FAST.fuzzy_batch(_surrogate_safe(strings), pairs)
+    return _FAST.fuzzy_batch(strings, pairs)
 
 
 def _fault_batch(lines: list[str]) -> list[bool]:
     """Whole-payload fault verdicts in one FFI crossing (Rust fault_batch)."""
-    return _FAST.fault_batch(_surrogate_safe(lines))
+    return _FAST.fault_batch(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -398,14 +384,12 @@ def is_exempt(line: str) -> bool:
     """True when a line carries a volatile slot value or TRIMTOK_KEEP marker.
 
     Thin wrapper over the Rust trimtok_fast.is_exempt (single-line path used
-    outside fold loops). Never raises: lone surrogates are replaced before the
-    FFI crossing.
+    outside fold loops). Never raises: lone surrogates are replaced in Rust.
     """
     try:
         if not line:
             return False
-        safe = _surrogate_safe([line])[0]
-        return bool(_FAST.is_exempt(safe))
+        return bool(_FAST.is_exempt(line))
     except Exception:
         return False
 
