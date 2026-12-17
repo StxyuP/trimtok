@@ -81,7 +81,7 @@ case-folding difference. Keep the plain `regex` crate and prove each rewrite by 
    | order | target | state |
    |---|---|---|
    | 2a | `policy.looks_secret` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants caught 134 / 153 / 3,006; gate 32/32; isolated 56.98 -> 4.34 ms (13.1x), pipeline min 420.1 -> 308.9 ms |
-   | 2b | scalar `signals.is_fault_line` / `_compute_fault` | todo |
+   | 2b | scalar `signals.is_fault_line` / `_compute_fault` | **done** — Rust-only; 20,000 fuzz / 0 mismatches, mutants 1,460 / 959 / 2,445; verdict 0/12,053 corpus lines; isolated 170.54 -> 24.52 ms (7.0x) |
    | 2c | `core._fold_repeats` / `_fold_templates` Python glue | todo |
    | 2d | `dedup_file_lane._unwrap_numbered_lines` | todo |
    | 2e | `signals._surrogate_safe` | todo |

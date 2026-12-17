@@ -7,7 +7,7 @@ import json
 import os
 import re
 import time
-from functools import lru_cache, wraps
+from functools import wraps
 from typing import Any
 
 # Optional accelerators (tiktoken loaded lazily to avoid ~350ms import cost)
@@ -101,13 +101,7 @@ def _fuzzy_batch(strings: list[str], pairs: list[tuple[int, int]]) -> list[float
 
 
 def _fault_batch(lines: list[str]) -> list[bool]:
-    """Port of _compute_fault verdicts for a whole payload (t13).
-
-    Proved verdict-identical to the Python pipeline (lower -> ws-collapse ->
-    hint prefilter -> PASS/HARD guard -> BENIGN strip -> ERROR search) on
-    8,041 corpus lines incl. tab/double-space fuzz (t13_fault_proof3.py) and
-    8,049 lines vs the built extension (t13_fault_verify.py).
-    """
+    """Whole-payload fault verdicts in one FFI crossing (Rust fault_batch)."""
     return _FAST.fault_batch(_surrogate_safe(lines))
 
 
@@ -199,129 +193,16 @@ def tok_pair_prechecked(orig_len: int, cand_len: int) -> bool:
 # ---------------------------------------------------------------------------
 # 2. Polarity & Error Detection
 # ---------------------------------------------------------------------------
-_ERROR_RE = re.compile(
-    r"(?<![A-Za-z0-9_])"
-    r"(?:error(?:s)?|exception|traceback|fail(?:ed|ures?|s)?|panic(?:ked)?|fatal|critical|"
-    r"warn(?:ing|ings)?|denied|refused|timeout|seg(?:fault|mentation\s+fault)|"
-    r"sig(?:segv|abrt|bus|kill|term)|undefined\s+reference|killed|"
-    r"assert(?:ion)?(?:error|ion|\s+failed)?|oom(?:killed)?|npm\s+err!|epipe|"
-    r"exit\s+(?:code|status)\s+[1-9]\d*|out\s+of\s+memory|"
-    r"status(?:_code)?[=:\s]+5\d{2}(?![0-9])|"
-    r"http[/\d.\s]*5\d{2}(?![0-9])|bad\s+gateway|"
-    r"ข้อผิดพลาด|ผิดพลาด|ล้มเหลว|ขัดข้อง)"
-    r"(?![A-Za-z0-9_])"
-    r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception)\b"
-    r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Fault|Panic|Alert):"
-    r"|(?<![A-Za-z0-9_])(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]{2,}:"
-    r"|\[(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]+\]"
-    r"|no such file|cannot stat|unable to locate|cannot (?:open|access)"
-    r"|(?<![A-Za-z0-9_])err_[a-z0-9_]{2,}"
-    r"|\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP/[\d.]+)?\"?\s+5\d{2}(?![0-9])"
-    r"|^\s*(?:File |  at |Caused by:|\d+:\s+0x[0-9a-fA-F]+)",
-    re.I,
-)
-
-_ERROR_HINTS = (
-    "error", "exception", "traceback", "fail", "panic", "fatal", "critical",
-    "warn", "denied", "refused", "timeout", "segfault", "segmentation", "fault",
-    "assert", "oom", "epipe", "exit code", "exit status", "out of memory",
-    "oomkilled", "npm err!", "bad gateway", "undefined reference", "killed", "sigsegv", "sigabrt",
-    "sigbus", "sigkill", "sigterm", "alert",
-    "no such file", "cannot stat", "unable to locate", "cannot open", "cannot access", "err_",
-    "ผิดพลาด", "ล้มเหลว", "ขัดข้อง", "ข้อผิดพลาด",
-    "file ", "caused by:",
-)
-
-# Loose hints ("status", "http", "sig", "memory") sent ~every info log line into
-# the 614-char _ERROR_RE (~42us/line, 1.3s on a 20K-line dump). These three are
-# the same checks with their literal prefix asserted first: the prefilter stays a
-# strict superset of _ERROR_RE, so nothing is dropped and the precise regex still
-# decides.
-_STATUS5_RE = re.compile(r"status(?:_code)?[=:\s]+5\d{2}(?![0-9])", re.I)
-_HTTP5_RE = re.compile(r"http[/\d.\s]*5\d{2}(?![0-9])", re.I)
-_HTTP_REQ5_RE = re.compile(r"\b(?:get|post|put|delete|patch|head|options)\s+\S+(?:\s+http/[\d.]+)?\"?\s+5\d{2}(?!\d)")
-_HEX_FRAME_RE = re.compile(r"\d+:\s+0x[0-9a-fA-F]+")
-_WS_COLLAPSE_RE = re.compile(r"\s+")
-
-
-def looks_suspicious(low: str) -> bool:
-    """Cheap reject-before-expensive-regex prefilter (never rejects a real fault)."""
-    # Check JS/Java indented stack frames BEFORE collapsing whitespace
-    if "  at " in low or "\tat " in low:
-        return True
-    if "\t" in low or "  " in low:
-        low = _WS_COLLAPSE_RE.sub(" ", low)
-    for h in _ERROR_HINTS:
-        if h in low:
-            return True
-    if "status" in low and _STATUS5_RE.search(low):
-        return True
-    if "http" in low and _HTTP5_RE.search(low):
-        return True
-    if " 5" in low and _HTTP_REQ5_RE.search(low):
-        return True
-    if "0x" in low and _HEX_FRAME_RE.search(low):
-        return True
-    return False
-
-
-_CACHEABLE_MAX_CHARS = 240
-_FAULT_CACHE_SIZE = 16384
-
-# A line whose own verdict is "passed" is not a fault, even when the *test name*
-# mentions one ("PASS log-keeps-error", "test_x ... ok"). Without this guard the
-# delta lane printed "STILL FAILING / ACTIVE ERRORS (12)" for a fully green run,
-# so the agent reported failures that never happened and re-ran passing tests.
-# A hard failure token on the same line still wins ("PASS ... FAILED to write").
-_PASS_VERDICT_RE = re.compile(
-    r"^\s*(?:(?:PASS|PASSED)\b|\[OK\]|\[PASS\]|[✓✔](?:\s|$))"
-    r"|^\s*(?:OK|ok)\s*$"
-    r"|^ok\s+\S+\s+[\d.]+s\s*$"
-    r"|\.\.\.\s+(?:ok|PASSED|skipped|SKIPPED)\s*$"
-)
-_HARD_FAIL_RE = re.compile(r"(?:FAILED|FAIL:|ERROR:|Traceback|panic:|AssertionError)")
-
-# Negated / concept phrases that mention fault words but are NOT faults
-# ("no error", "0 warnings", "error-handling policy"). Stripped before the real
-# check so a benign mention does not lock a line as important, which would
-# defeat compression on ordinary info logs (F1). A real error signal on the
-# same line is untouched, so genuine errors are still detected.
-_BENIGN_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?:no\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|fail|fails|"
-    r"exception|exceptions|fault|faults|panic|panics|assertion|assertions|"
-    r"issue|issues|problem|problems|crash|crashes)"
-    r"|(?:0|zero)\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|"
-    r"exception|exceptions|issue|issues|problem|problems)"
-    r"|without\s+(?:error|errors|warning|warnings|warn|warns|failure|failures)"
-    r"|error[- ](?:handling|policy|recovery|detection|reporting|checking|"
-    r"tracking|summary|count|counts|free|bound|bounds|tolerant|correction))",
-    re.I,
-)
-
-
-def _compute_fault(line: str) -> bool:
-    if not line:
-        return False
-    if not looks_suspicious(line.lower()):
-        return False
-    # A reported pass is not a fault, whatever its test name contains.
-    if _PASS_VERDICT_RE.search(line) and not _HARD_FAIL_RE.search(line):
-        return False
-    # Strip negated/concept phrases first so "no error" / "error-handling"
-    # do not falsely lock a benign line as a fault (F1).
-    probe = _BENIGN_RE.sub(" ", line)
-    return bool(_ERROR_RE.search(probe))
-
-
-_cached_fault = lru_cache(maxsize=_FAULT_CACHE_SIZE)(_compute_fault)
+# Fault classification lives in Rust (`trimtok_fast.fault_line`): the error
+# alternation, the pass-verdict guard and the benign-phrase strip are
+# documented in `rust/trimtok_fast/src/lib.rs`.
 
 
 def is_fault_line(line: str) -> bool:
+    """True when the line carries a fault verdict (Rust trimtok_fast.is_fault_line)."""
     if not line:
         return False
-    if len(line) <= _CACHEABLE_MAX_CHARS:
-        return _cached_fault(line)
-    return _compute_fault(line)
+    return _FAST.is_fault_line(line)
 
 
 # ---------------------------------------------------------------------------

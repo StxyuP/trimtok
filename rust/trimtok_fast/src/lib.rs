@@ -117,72 +117,153 @@ fn session_id_re() -> &'static Regex {
     })
 }
 
+// The four fault regexes below are machine-translated from CPython's patterns:
+// lookaround -> guard classes,  -> Python-\w guards, \s/\S spelled out,
+// (?i) i-folds (U+0130/U+0131) added by hand, and $ -> optional newline + $.
+const ERROR_RE_PATTERN: &str = r#"(?i)(^|[^A-Za-z0-9_\u{130}\u{131}])(?:(?:error(?:s)?|except[Ii\u{130}\u{131}]on|traceback|fa[Ii\u{130}\u{131}]l(?:ed|ures?|s)?|pan[Ii\u{130}\u{131}]c(?:ked)?|fatal|cr[Ii\u{130}\u{131}]t[Ii\u{130}\u{131}]cal|warn(?:[Ii\u{130}\u{131}]ng|[Ii\u{130}\u{131}]ngs)?|den[Ii\u{130}\u{131}]ed|refused|t[Ii\u{130}\u{131}]meout|seg(?:fault|mentat[Ii\u{130}\u{131}]on[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+fault)|s[Ii\u{130}\u{131}]g(?:segv|abrt|bus|k[Ii\u{130}\u{131}]ll|term)|undef[Ii\u{130}\u{131}]ned[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+reference|k[Ii\u{130}\u{131}]lled|assert(?:[Ii\u{130}\u{131}]on)?(?:error|[Ii\u{130}\u{131}]on|[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+fa[Ii\u{130}\u{131}]led)?|oom(?:k[Ii\u{130}\u{131}]lled)?|npm[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+err!|ep[Ii\u{130}\u{131}]pe|ex[Ii\u{130}\u{131}]t[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:code|status)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[1-9]\d*|out[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+of[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+memory|bad[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+gateway|ข้อผิดพลาด|ผิดพลาด|ล้มเหลว|ขัดข้อง)(?:[^A-Za-z0-9_\u{130}\u{131}]|$)|status(?:_code)?[=:\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+5\d{2}(?:[^0-9A-Za-z_\u{130}\u{131}]|$)|http[/\d.\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*5\d{2}(?:[^0-9A-Za-z_\u{130}\u{131}]|$))|(?:^|[^\p{L}\p{N}_])[A-Za-z_\u{130}\u{131}][A-Za-z0-9_\u{130}\u{131}]*(?:Error|Except[Ii\u{130}\u{131}]on)(?:[^\p{L}\p{N}_]|$)|(?:^|[^\p{L}\p{N}_])[A-Za-z_\u{130}\u{131}][A-Za-z0-9_\u{130}\u{131}]*(?:Fault|Pan[Ii\u{130}\u{131}]c|Alert):|(?:^|[^A-Za-z0-9_\u{130}\u{131}])(?:CR[Ii\u{130}\u{131}]T[Ii\u{130}\u{131}]CAL|FATAL|ERROR|FA[Ii\u{130}\u{131}]L|FA[Ii\u{130}\u{131}]LED|FAULT|PAN[Ii\u{130}\u{131}]C)_[A-Za-z0-9_\u{130}\u{131}]{2,}:|\[(?:CR[Ii\u{130}\u{131}]T[Ii\u{130}\u{131}]CAL|FATAL|ERROR|FA[Ii\u{130}\u{131}]L|FA[Ii\u{130}\u{131}]LED|FAULT|PAN[Ii\u{130}\u{131}]C)_[A-Za-z0-9_\u{130}\u{131}]+\]|no such f[Ii\u{130}\u{131}]le|cannot stat|unable to locate|cannot (?:open|access)|(?:^|[^A-Za-z0-9_\u{130}\u{131}])err_[a-z0-9_\u{130}\u{131}]{2,}|(?:^|[^\p{L}\p{N}_])(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPT[Ii\u{130}\u{131}]ONS)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[^\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+HTTP/[\d.]+)?\"?[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+5\d{2}(?:[^0-9]|$)|^[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:F[Ii\u{130}\u{131}]le |  at |Caused by:|\d+:[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+0x[0-9a-fA-F]+)"#;
+const BENIGN_RE_PATTERN: &str = r#"(?i)(^|[^A-Za-z0-9_\u{130}\u{131}])(?:no[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:error|errors|warn[Ii\u{130}\u{131}]ng|warn[Ii\u{130}\u{131}]ngs|warn|warns|fa[Ii\u{130}\u{131}]lure|fa[Ii\u{130}\u{131}]lures|fa[Ii\u{130}\u{131}]l|fa[Ii\u{130}\u{131}]ls|except[Ii\u{130}\u{131}]on|except[Ii\u{130}\u{131}]ons|fault|faults|pan[Ii\u{130}\u{131}]c|pan[Ii\u{130}\u{131}]cs|assert[Ii\u{130}\u{131}]on|assert[Ii\u{130}\u{131}]ons|[Ii\u{130}\u{131}]ssue|[Ii\u{130}\u{131}]ssues|problem|problems|crash|crashes)|(?:0|zero)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:error|errors|warn[Ii\u{130}\u{131}]ng|warn[Ii\u{130}\u{131}]ngs|warn|warns|fa[Ii\u{130}\u{131}]lure|fa[Ii\u{130}\u{131}]lures|except[Ii\u{130}\u{131}]on|except[Ii\u{130}\u{131}]ons|[Ii\u{130}\u{131}]ssue|[Ii\u{130}\u{131}]ssues|problem|problems)|w[Ii\u{130}\u{131}]thout[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:error|errors|warn[Ii\u{130}\u{131}]ng|warn[Ii\u{130}\u{131}]ngs|warn|warns|fa[Ii\u{130}\u{131}]lure|fa[Ii\u{130}\u{131}]lures)|error[- ](?:handl[Ii\u{130}\u{131}]ng|pol[Ii\u{130}\u{131}]cy|recovery|detect[Ii\u{130}\u{131}]on|report[Ii\u{130}\u{131}]ng|check[Ii\u{130}\u{131}]ng|track[Ii\u{130}\u{131}]ng|summary|count|counts|free|bound|bounds|tolerant|correct[Ii\u{130}\u{131}]on))"#;
+const PASS_VERDICT_RE_PATTERN: &str = r#"^[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:(?:PASS|PASSED)(?:[^\p{L}\p{N}_]|$)|\[OK\]|\[PASS\]|[✓✔](?:[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]|(?:\n)?$))|^[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:OK|ok)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:\n)?$|^ok[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[^\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[\d.]+s[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:\n)?$|\.\.\.[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:ok|PASSED|skipped|SKIPPED)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*(?:\n)?$"#;
+const HARD_FAIL_RE_PATTERN: &str = r#"(?:FAILED|FAIL:|ERROR:|Traceback|panic:|AssertionError)"#;
+
 fn error_re() -> &'static Regex {
-    // signals._ERROR_RE (t13 fault port). Rust regex has no look-around:
-    // every (?<![A-Za-z0-9_]) lead becomes (?:^|[^A-Za-z0-9_]) and every
-    // (?![A-Za-z0-9_]) tail becomes (?:[^A-Za-z0-9_]|$) — consuming the guard
-    // char does not change the boolean verdict (same trick as t11 EXEMPT_RE).
-    // EXCEPTION: the status/http sub-branches carry BOTH (?![0-9]) and the
-    // outer (?![A-Za-z0-9_]) at the same position; merged here as
-    // (?:[^0-9A-Za-z_]|$) with NO outer tail on those branches.
-    // Proven verdict-equivalent vs Python on 6,114 lines (golden + adversarial
-    // + fuzz) in t13_fault_proof2.py.
-    ERROR_RE.get_or_init(|| {
-        Regex::new(concat!(
-            r#"(?i)(?:^|[^A-Za-z0-9_])(?:error(?:s)?|exception|traceback|fail(?:ed|ures?|s)?|panic(?:ked)?|fatal|critical|warn(?:ing|ings)?|denied|refused|timeout|seg(?:fault|mentation\s+fault)|sig(?:segv|abrt|bus|kill|term)|undefined\s+reference|killed|assert(?:ion)?(?:error|ion|\s+failed)?|oom(?:killed)?|npm\s+err!|epipe|exit\s+(?:code|status)\s+[1-9]\d*|out\s+of\s+memory|bad\s+gateway|ข้อผิดพลาด|ผิดพลาด|ล้มเหลว|ขัดข้อง)(?:[^A-Za-z0-9_]|$)"#,
-            r#"|(?:^|[^A-Za-z0-9_])(?:status(?:_code)?[=:\s]+5\d{2}(?:[^0-9A-Za-z_]|$)|http[/\d.\s]*5\d{2}(?:[^0-9A-Za-z_]|$))"#,
-            r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception)\b",
-            r"|\b[A-Za-z_][A-Za-z0-9_]*(?:Fault|Panic|Alert):",
-            r"|(?:^|[^A-Za-z0-9_])(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]{2,}:",
-            r"|\[(?:CRITICAL|FATAL|ERROR|FAIL|FAILED|FAULT|PANIC)_[A-Za-z0-9_]+\]",
-            r"|no such file|cannot stat|unable to locate|cannot (?:open|access)",
-            r"|(?:^|[^A-Za-z0-9_])err_[a-z0-9_]{2,}",
-            r#"|\b(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP/[\d.]+)?"?\s+5\d{2}(?:[^0-9]|$)"#,
-            r"|^\s*(?:File |  at |Caused by:|\d+:\s+0x[0-9a-fA-F]+)",
-        ))
-        .expect("ERROR_RE must compile")
-    })
+    ERROR_RE.get_or_init(|| Regex::new(ERROR_RE_PATTERN).expect("ERROR_RE must compile"))
 }
 
+/// CPython `_BENIGN_RE` with its lookbehind as capture group 1: `fault_line`
+/// re-inserts the guard char with "$1 " (a zero-width strip in Python).
 fn benign_re() -> &'static Regex {
-    // signals._BENIGN_RE: leading (?<![A-Za-z0-9_]) -> capture guard char so
-    // fault_line can restore it ("$1 "). Python's lookbehind consumes nothing,
-    // so the char before a benign phrase (Thai mark, letter, digit...) must
-    // survive the strip — deleting it swallowed real fault words glued to the
-    // phrase (e.g. "ผิดพลาดerror-handling").
-    BENIGN_RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)(^|[^A-Za-z0-9_])(?:no\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|fail|fails|exception|exceptions|fault|faults|panic|panics|assertion|assertions|issue|issues|problem|problems)|(?:0|zero)\s+(?:error|errors|warning|warnings|warn|warns|failure|failures|exception|exceptions|issue|issues|problem|problems)|without\s+(?:error|errors|warning|warnings|warn|warns|failure|failures)|error[- ](?:handling|policy|recovery|detection|reporting|checking|tracking|summary|count|counts|free|bound|bounds|tolerant|correction))",
-        )
-        .expect("BENIGN_RE must compile")
-    })
+    BENIGN_RE.get_or_init(|| Regex::new(BENIGN_RE_PATTERN).expect("BENIGN_RE must compile"))
 }
 
 fn pass_verdict_re() -> &'static Regex {
-    // signals._PASS_VERDICT_RE — no lookaround; direct transliteration.
     PASS_VERDICT_RE.get_or_init(|| {
-        Regex::new(
-            r"^\s*(?:(?:PASS|PASSED)\b|\[OK\]|\[PASS\]|[✓✔](?:\s|$))|^\s*(?:OK|ok)\s*$|^\s*ok\s+\S+\s+[\d.]+\s*s\s*$|\.\.\.\s+(?:ok|PASSED|skipped|SKIPPED)\s*$",
-        )
-        .expect("PASS_VERDICT_RE must compile")
+        Regex::new(PASS_VERDICT_RE_PATTERN).expect("PASS_VERDICT_RE must compile")
     })
 }
 
 fn hard_fail_re() -> &'static Regex {
-    // signals._HARD_FAIL_RE — literal alternation, direct transliteration.
-    HARD_FAIL_RE.get_or_init(|| {
-        Regex::new(r"(?:FAILED|FAIL:|ERROR:|Traceback|panic:|AssertionError)")
-            .expect("HARD_FAIL_RE must compile")
-    })
+    HARD_FAIL_RE.get_or_init(|| Regex::new(HARD_FAIL_RE_PATTERN).expect("HARD_FAIL_RE must compile"))
 }
 
-/// Faithful port of signals._compute_fault verdict (t13). The Python pipeline
-/// (lower -> ws-collapse -> hint prefilter -> PASS/HARD guard -> BENIGN strip
-/// -> ERROR search) is verdict-equivalent to the direct form below on 8,041
-/// corpus lines incl. tab/double-space fuzz (t13_fault_proof3.py), so the
-/// batch path skips lower/hint/ws-collapse entirely. Line-wise contract:
-/// lines come from split-on-newline and never contain a newline, so $ is end-of-line.
+const WS_COLLAPSE_PATTERN: &str = r#"[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+"#;
+const STATUS5_PATTERN: &str = r#"(?i)status(?:_code)?[=:\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+5\d{2}(?:[^0-9]|$)"#;
+const HTTP5_PATTERN: &str = r#"(?i)http[/\d.\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]*5\d{2}(?:[^0-9]|$)"#;
+const HTTPREQ5_PATTERN: &str = r#"(?:^|[^\p{L}\p{N}_])(?:get|post|put|delete|patch|head|options)[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+[^\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+(?:[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+http/[\d.]+)?\"?[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+5\d{2}(?:[^0-9]|$)"#;
+const HEXFRAME_PATTERN: &str = r#"\d+:[\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x{85}\x{a0}\x{1680}\x{2000}\x{2001}\x{2002}\x{2003}\x{2004}\x{2005}\x{2006}\x{2007}\x{2008}\x{2009}\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]+0x[0-9a-fA-F]+"#;
+
+const ERROR_HINTS: [&str; 43] = [
+    r#"error"#,
+    r#"exception"#,
+    r#"traceback"#,
+    r#"fail"#,
+    r#"panic"#,
+    r#"fatal"#,
+    r#"critical"#,
+    r#"warn"#,
+    r#"denied"#,
+    r#"refused"#,
+    r#"timeout"#,
+    r#"segfault"#,
+    r#"segmentation"#,
+    r#"fault"#,
+    r#"assert"#,
+    r#"oom"#,
+    r#"epipe"#,
+    r#"exit code"#,
+    r#"exit status"#,
+    r#"out of memory"#,
+    r#"oomkilled"#,
+    r#"npm err!"#,
+    r#"bad gateway"#,
+    r#"undefined reference"#,
+    r#"killed"#,
+    r#"sigsegv"#,
+    r#"sigabrt"#,
+    r#"sigbus"#,
+    r#"sigkill"#,
+    r#"sigterm"#,
+    r#"alert"#,
+    r#"no such file"#,
+    r#"cannot stat"#,
+    r#"unable to locate"#,
+    r#"cannot open"#,
+    r#"cannot access"#,
+    r#"err_"#,
+    r#"ผิดพลาด"#,
+    r#"ล้มเหลว"#,
+    r#"ขัดข้อง"#,
+    r#"ข้อผิดพลาด"#,
+    r#"file "#,
+    r#"caused by:"#,
+];
+
+fn ws_collapse_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(WS_COLLAPSE_PATTERN).expect("WS_COLLAPSE_RE must compile"))
+}
+
+fn status5_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(STATUS5_PATTERN).expect("STATUS5_RE must compile"))
+}
+
+fn http5_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(HTTP5_PATTERN).expect("HTTP5_RE must compile"))
+}
+
+fn http_req5_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(HTTPREQ5_PATTERN).expect("HTTP_REQ5_RE must compile"))
+}
+
+fn hex_frame_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(HEXFRAME_PATTERN).expect("HEX_FRAME_RE must compile"))
+}
+
+/// Port of signals.looks_suspicious. The prefilter is load-bearing, not an
+/// optimisation to drop: CPython lowercases with the full Unicode mapping
+/// ("\u{130}" -> "i\u{307}"), so a line can be rejected by the hint scan
+/// where the case-insensitive error regex alone would match.
+fn looks_suspicious(low: &str) -> bool {
+    if low.contains("  at ") || low.contains("\tat ") {
+        return true;
+    }
+    let collapsed;
+    let low = if low.contains('\t') || low.contains("  ") {
+        collapsed = ws_collapse_re().replace_all(low, " ").into_owned();
+        collapsed.as_str()
+    } else {
+        low
+    };
+    if ERROR_HINTS.iter().any(|h| low.contains(h)) {
+        return true;
+    }
+    if low.contains("status") && status5_re().is_match(low) {
+        return true;
+    }
+    if low.contains("http") && http5_re().is_match(low) {
+        return true;
+    }
+    if low.contains(" 5") && http_req5_re().is_match(low) {
+        return true;
+    }
+    if low.contains("0x") && hex_frame_re().is_match(low) {
+        return true;
+    }
+    false
+}
+
+/// Port of signals._compute_fault (Phase 2b). Line-wise contract: lines come
+/// from split-on-newline and never contain a newline.
 fn fault_line(line: &str) -> bool {
+    if line.is_empty() {
+        return false;
+    }
+    if !looks_suspicious(&line.to_lowercase()) {
+        return false;
+    }
     if pass_verdict_re().is_match(line) && !hard_fail_re().is_match(line) {
         return false;
     }
@@ -196,6 +277,19 @@ fn fault_line(line: &str) -> bool {
 #[pyfunction]
 fn fault_batch(lines: Vec<String>) -> Vec<bool> {
     lines.iter().map(|l| fault_line(l)).collect()
+}
+
+/// Port of signals.is_fault_line (Phase 2b): single-line fault verdict.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn is_fault_line(text: &Bound<'_, pyo3::types::PyString>) -> bool {
+    match text.to_str() {
+        Ok(s) => !s.is_empty() && fault_line(s),
+        Err(_) => {
+            let owned = wtf8_lossy_1to1(text);
+            !owned.is_empty() && fault_line(&owned)
+        }
+    }
 }
 
 /// Faithful port of core._normalize_line (strip ts/pid prefix, then trim).
@@ -2666,6 +2760,7 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fault_sig_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fuzzy_batch, m)?)?;
     m.add_function(wrap_pyfunction!(fault_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(is_fault_line, m)?)?;
     m.add_function(wrap_pyfunction!(prune_python_traceback, m)?)?;
     m.add_function(wrap_pyfunction!(prune_js_traceback, m)?)?;
     m.add_function(wrap_pyfunction!(prune_traceback, m)?)?;
