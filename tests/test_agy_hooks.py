@@ -280,7 +280,8 @@ class TestAgyHooks(unittest.TestCase):
 
         # 6. run_command wrap vs skip + PowerShell quote escaping
         wrap_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "pytest -q"}}})
-        self.assertIn("agy_run_compressed.py", wrap_res["overwrite"]["CommandLine"])
+        wrap_cmd = wrap_res["overwrite"]["CommandLine"]
+        self.assertTrue("trimtok-hook" in wrap_cmd or "agy_run_compressed.py" in wrap_cmd, wrap_cmd)
         skip_res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "trimtok status"}}})
         self.assertNotIn("overwrite", skip_res)
         self.assertEqual(pre_tool._ps_quote("a'b"), "'a''b'")
@@ -291,7 +292,8 @@ class TestAgyHooks(unittest.TestCase):
 
         for cmd in ("Get-ChildItem -Recurse", "gci src", "Select-String -Pattern foo", "sls bar"):
             res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}})
-            self.assertIn("agy_run_compressed.py", res.get("overwrite", {}).get("CommandLine", ""), cmd)
+            wrapped = res.get("overwrite", {}).get("CommandLine", "")
+            self.assertTrue("trimtok-hook" in wrapped or "agy_run_compressed.py" in wrapped, f"{cmd}: {wrapped}")
         git_status = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
         self.assertNotIn("overwrite", git_status)
 

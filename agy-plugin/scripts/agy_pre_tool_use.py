@@ -295,7 +295,13 @@ def _handle_run_command(data: dict[str, Any], args: dict[str, Any]) -> dict[str,
     session_id = _strip(data.get("conversationId"))
     transcript_path = _strip(data.get("transcriptPath"))
     script = _write_script(command, session_id=session_id, transcript_path=transcript_path)
-    if os.name == "nt":
+    hook_bin = HERE.parent / "bin" / ("trimtok-hook.exe" if os.name == "nt" else "trimtok-hook")
+    if env_bool("TRIMTOK_AGY_RUST_RUN", True) and hook_bin.is_file():
+        if os.name == "nt":
+            rewritten = f"& {_ps_quote(str(hook_bin))} run {_ps_quote(str(script))} {_ps_quote(cwd)}"
+        else:
+            rewritten = f"{shlex.quote(str(hook_bin))} run {shlex.quote(str(script))} {shlex.quote(cwd)}"
+    elif os.name == "nt":
         rewritten = f"& {_ps_quote(sys.executable)} {_ps_quote(str(RUNNER))} {_ps_quote(str(script))} {_ps_quote(cwd)}"
     else:
         rewritten = f"{shlex.quote(sys.executable)} {shlex.quote(str(RUNNER))} {shlex.quote(str(script))} {shlex.quote(cwd)}"

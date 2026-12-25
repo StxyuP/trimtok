@@ -203,7 +203,7 @@ fn unix_millis() -> u64 {
 /// DECISION (a): the Python script used `sys.executable`. The binary has no
 /// interpreter of its own, so: `TRIMTOK_PYTHON` when set and non-empty, else
 /// `python` resolved to an absolute path on PATH, else the literal `python`.
-fn resolve_python() -> String {
+pub(crate) fn resolve_python() -> String {
     if let Ok(p) = std::env::var("TRIMTOK_PYTHON") {
         if !p.trim().is_empty() {
             return p;
@@ -266,7 +266,7 @@ fn which_on_path(name: &str) -> Option<String> {
 /// runner is `exe_dir/../scripts/agy_run_compressed.py`, canonicalised to an
 /// absolute path (the `\\?\` verbatim prefix stripped) when it exists; the
 /// lexically normalised absolute path otherwise.
-fn resolve_runner() -> String {
+pub(crate) fn resolve_runner() -> String {
     let candidate = match std::env::current_exe() {
         Ok(exe) => exe
             .parent()
@@ -353,24 +353,52 @@ fn handle_run_command(data: &Map<String, Value>, args: &Map<String, Value>) -> V
     let transcript_path = strip_value(data.get("transcriptPath"));
     let script = write_script(&command, &session_id, &transcript_path);
     let script_s = path_str(&script);
-    let python = resolve_python();
-    let runner = resolve_runner();
-    #[cfg(windows)]
-    let rewritten = format!(
-        "& {} {} {} {}",
-        ps_quote(&python),
-        ps_quote(&runner),
-        ps_quote(&script_s),
-        ps_quote(&cwd)
-    );
-    #[cfg(not(windows))]
-    let rewritten = format!(
-        "{} {} {} {}",
-        shlex_quote(&python),
-        shlex_quote(&runner),
-        shlex_quote(&script_s),
-        shlex_quote(&cwd)
-    );
+    let use_rust_run = env_bool("TRIMTOK_AGY_RUST_RUN", true);
+    let self_exe = std::env::current_exe().ok();
+    let rewritten = if use_rust_run && self_exe.is_some() {
+        let exe_s = path_str(&self_exe.unwrap());
+        #[cfg(windows)]
+        {
+            format!(
+                "& {} run {} {}",
+                ps_quote(&exe_s),
+                ps_quote(&script_s),
+                ps_quote(&cwd)
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            format!(
+                "{} run {} {}",
+                shlex_quote(&exe_s),
+                shlex_quote(&script_s),
+                shlex_quote(&cwd)
+            )
+        }
+    } else {
+        let python = resolve_python();
+        let runner = resolve_runner();
+        #[cfg(windows)]
+        {
+            format!(
+                "& {} {} {} {}",
+                ps_quote(&python),
+                ps_quote(&runner),
+                ps_quote(&script_s),
+                ps_quote(&cwd)
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            format!(
+                "{} {} {} {}",
+                shlex_quote(&python),
+                shlex_quote(&runner),
+                shlex_quote(&script_s),
+                shlex_quote(&cwd)
+            )
+        }
+    };
     json!({"decision": "allow", "overwrite": {cmd_key: rewritten}})
 }
 

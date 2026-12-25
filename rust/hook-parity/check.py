@@ -556,7 +556,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_tool("run_command", {"CommandLine": "pytest -q", "Cwd": "{WORKDIR}"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                     "expect_overwrite_key": "CommandLine",
                     "expect_script_contains": ["\"raw_cmd\": \"pytest -q\"", "pytest -q"],
                 },
@@ -570,7 +570,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_tool("run_command", {"command": "cargo test --release"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                     "expect_overwrite_key": "command",
                 },
             ],
@@ -586,7 +586,7 @@ def build_corpus() -> list[dict]:
                         "run_command",
                         {"CommandLine": "python -c 'print(\"it''s\")'", "Cwd": "{WORKDIR}"},
                     ),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                     "expect_script_contains": ["python -c 'print(\"it''s\")'"],
                 },
             ],
@@ -627,7 +627,7 @@ def build_corpus() -> list[dict]:
                 # `-m` on the same line -> not skipped -> wrapped
                 {
                     **_tool("run_command", {"CommandLine": "git commit -m 'pytest fix' && pytest -q"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
                 # no `-m` after `git commit` -> skipped
                 {
@@ -637,7 +637,7 @@ def build_corpus() -> list[dict]:
                 {**_tool("run_command", {"CommandLine": "git push --force-with-lease"}), "expect_exact": {"decision": "allow"}},
                 {
                     **_tool("run_command", {"CommandLine": "git log --oneline -5"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
             ],
         }
@@ -649,7 +649,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_tool("run_command", {"CommandLine": "pytest " + "a" * (4000 - 7)}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
                 {
                     **_tool("run_command", {"CommandLine": "pytest " + "a" * (4001 - 7)}),
@@ -666,17 +666,17 @@ def build_corpus() -> list[dict]:
                 # nonexistent Cwd -> cwd of the hook process (the plugin dir)
                 {
                     **_tool("run_command", {"CommandLine": "pytest", "Cwd": "{SANDBOX}/nope"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
                 # workspacePaths list
                 {
                     **_tool("run_command", {"CommandLine": "pytest"}, workspacePaths=["{WORKDIR}"]),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
                 # workspacePaths string
                 {
                     **_tool("run_command", {"CommandLine": "pytest"}, workspacePaths="{WORKDIR}"),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
             ],
         }
@@ -693,7 +693,7 @@ def build_corpus() -> list[dict]:
                         conversationId="conv-ยูนิโค้ด",
                         transcriptPath="{TRANSCRIPT}",
                     ),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                     # non-ASCII is written raw into the script (ensure_ascii=False)
                     "expect_script_contains": ["ทดสอบ 😀", "\"sid\": \"conv-ยูนิโค้ด\""],
                 },
@@ -1204,7 +1204,7 @@ def build_corpus() -> list[dict]:
                 # run_command still writes its script into <tempdir>/trimtok-agy-hooks
                 {
                     **_tool("run_command", {"CommandLine": "pytest -q", "Cwd": "{WORKDIR}"}),
-                    "expect_contains": ["agy_run_compressed.py"],
+                    "expect_contains": ["trimtok-hook", "run"],
                 },
             ],
         }

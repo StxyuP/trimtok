@@ -17,6 +17,7 @@ mod common;
 mod guard;
 mod pre_invocation;
 mod pre_tool_use;
+mod run;
 
 use common::emit_json;
 use serde_json::{json, Value};
@@ -59,8 +60,13 @@ fn run(sub: &str) -> Option<Value> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    if sub == "run" {
+        std::process::exit(run::main_run(&args[2..]));
+    }
     if sub != "pre-invocation" && sub != "pre-tool-use" {
-        eprintln!("usage: trimtok-hook <pre-invocation|pre-tool-use>  (JSON payload on stdin)");
+        eprintln!(
+            "usage: trimtok-hook <pre-invocation|pre-tool-use|run>  (JSON payload on stdin, or <script> [cwd] for run)"
+        );
         std::process::exit(2);
     }
     let fallback = if sub == "pre-invocation" {

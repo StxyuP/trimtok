@@ -368,8 +368,91 @@ def _log(command: str, raw: str, stats: dict, ms: float, after_text: str | None 
         pass
 
 
+def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
+    """Normalize, compress, cap <= MAX_INLINE_BYTES with CCR, emit stdout, and log telemetry."""
+    meta = _parse_meta(text)
+    raw_cmd = meta.get("raw_cmd", "")
+    session_id = meta.get("sid", "")
+    pressure = _compute_pressure(meta.get("transcript", ""), session_id=session_id)
+    combined = _normalize_terminal_output(raw_combined)
+    command = _command_name(text, raw_cmd=raw_cmd)
+    compress_cmd = raw_cmd or command
+    compressed, stats = combined, {}
+    compress_started = time.perf_counter()
+    exceeds_cap = MAX_INLINE_BYTES > 0 and len(combined.encode("utf-8")) > MAX_INLINE_BYTES
+    if len(combined) < MIN_CHARS and not exceeds_cap:
+        compress_ms = (time.perf_counter() - compress_started) * 1000.0
+        if compressed and not compressed.endswith("\n"):
+            compressed += "\n"
+        sys.stdout.write(compressed)
+        sys.stdout.flush()
+        _log_fast(command, len(raw_combined), compress_ms)
+        return int(returncode or 0)
+    ccr_put = None
+    ccr_ref = ""
+    try:
+        from trimtok import ccr, compress_terminal
+
+        ccr_put = ccr.put
+        if len(combined) >= MIN_CHARS:
+            compressed, stats = compress_terminal(
+                compress_cmd,
+                combined,
+                min_chars=MIN_CHARS,
+                session_id=session_id,
+                pressure=pressure,
+                exit_code=returncode,
+            )
+            if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
+                ref = ccr.put(raw_combined)
+                digest = stats.get("digest")
+                if ref and digest:
+                    ccr_ref = str(ref)
+                    compressed = compressed.replace(f"#{digest}", ccr_ref)
+                elif not ref:
+                    compressed = combined
+    except Exception as exc:  # never lose the real output on a compressor bug
+        sys.stderr.write(f"trimtok: compression skipped ({exc})\n")
+        compressed = combined
+    compressed, ccr_ref, capped = _cap_inline_utf8(
+        compressed,
+        raw_combined,
+        MAX_INLINE_BYTES,
+        ccr_put,
+        existing_ref=ccr_ref,
+    )
+    if capped:
+        stats = dict(stats)
+        stats["gate"] = "ok"
+        stats["reason"] = "inline_cap"
+        stats["after_chars"] = len(compressed)
+    compress_ms = (time.perf_counter() - compress_started) * 1000.0
+
+    if compressed and not compressed.endswith("\n"):
+        compressed += "\n"
+    sys.stdout.write(compressed)
+    sys.stdout.flush()
+    _log(command, raw_combined, stats, compress_ms, after_text=compressed)
+    return int(returncode or 0)
+
+
 def main() -> int:
-    """Run a wrapped command, compress its output, and preserve its exit code."""
+    """Run a wrapped command (or compress `--compress-stdin` bytes from `trimtok-hook run`)."""
+    if len(sys.argv) >= 4 and sys.argv[1] == "--compress-stdin":
+        script = pathlib.Path(sys.argv[2])
+        try:
+            returncode = int(sys.argv[3])
+        except ValueError:
+            returncode = 1
+        try:
+            text = script.read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        raw_combined = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        _compress_and_emit(text, raw_combined, returncode)
+        # Exit 0 means compression succeeded; caller (`trimtok-hook run`) preserves child exit_code.
+        return 0
+
     if len(sys.argv) < 2:
         sys.stderr.write("usage: agy_run_compressed.py <script.ps1> [cwd]\n")
         return 2
@@ -384,9 +467,6 @@ def main() -> int:
 
         meta = _parse_meta(text)
         raw_cmd = meta.get("raw_cmd", "")
-        session_id = meta.get("sid", "")
-        pressure = _compute_pressure(meta.get("transcript", ""), session_id=session_id)
-
         native_argv = _try_native_argv(raw_cmd)
         if native_argv:
             exec_cmd = native_argv
@@ -418,66 +498,7 @@ def main() -> int:
             return 1
 
         raw_combined = (proc.stdout or "") + (proc.stderr or "")
-        combined = _normalize_terminal_output(raw_combined)
-        command = _command_name(text, raw_cmd=raw_cmd)
-        compress_cmd = raw_cmd or command
-        compressed, stats = combined, {}
-        compress_started = time.perf_counter()
-        exceeds_cap = MAX_INLINE_BYTES > 0 and len(combined.encode("utf-8")) > MAX_INLINE_BYTES
-        if len(combined) < MIN_CHARS and not exceeds_cap:
-            compress_ms = (time.perf_counter() - compress_started) * 1000.0
-            if compressed and not compressed.endswith("\n"):
-                compressed += "\n"
-            sys.stdout.write(compressed)
-            sys.stdout.flush()
-            _log_fast(command, len(raw_combined), compress_ms)
-            return int(proc.returncode or 0)
-        ccr_put = None
-        ccr_ref = ""
-        try:
-            from trimtok import ccr, compress_terminal
-
-            ccr_put = ccr.put
-            if len(combined) >= MIN_CHARS:
-                compressed, stats = compress_terminal(
-                    compress_cmd,
-                    combined,
-                    min_chars=MIN_CHARS,
-                    session_id=session_id,
-                    pressure=pressure,
-                    exit_code=proc.returncode,
-                )
-                if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
-                    ref = ccr.put(raw_combined)
-                    digest = stats.get("digest")
-                    if ref and digest:
-                        ccr_ref = str(ref)
-                        compressed = compressed.replace(f"#{digest}", ccr_ref)
-                    elif not ref:
-                        compressed = combined
-        except Exception as exc:  # never lose the real output on a compressor bug
-            sys.stderr.write(f"trimtok: compression skipped ({exc})\n")
-            compressed = combined
-        compressed, ccr_ref, capped = _cap_inline_utf8(
-            compressed,
-            raw_combined,
-            MAX_INLINE_BYTES,
-            ccr_put,
-            existing_ref=ccr_ref,
-        )
-        if capped:
-            stats = dict(stats)
-            stats["gate"] = "ok"
-            stats["reason"] = "inline_cap"
-            stats["after_chars"] = len(compressed)
-        compress_ms = (time.perf_counter() - compress_started) * 1000.0
-
-        if compressed and not compressed.endswith("\n"):
-            compressed += "\n"
-        sys.stdout.write(compressed)
-        sys.stdout.flush()
-        _log(command, raw_combined, stats, compress_ms, after_text=compressed)
-        return int(proc.returncode or 0)
+        return _compress_and_emit(text, raw_combined, proc.returncode)
     finally:
         # Clean up ephemeral hook wrapper scripts so temp dir never accumulates clutter.
         if script.parent.name == "trimtok-agy-hooks" and script.name.startswith("cmd_"):
