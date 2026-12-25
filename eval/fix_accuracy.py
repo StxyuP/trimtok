@@ -58,44 +58,50 @@ KEY = os.environ.get("HERMES_CUSTOM_LOCALHOST_20128_API_KEY", "")
 # repaired module must satisfy. `original` must appear exactly once in the file.
 TASKS = [
     {
-        "id": "policy-level-threshold",
-        "file": "trimtok/policy.py",
-        "original": "    if p < 0.75:",
-        "buggy": "    if p < 0.075:",
-        "probe": "from trimtok.policy import level_for_pressure as f\n"
-                 "assert f(0.5) == 'normal', f(0.5)\n"
-                 "assert f(0.9) == 'aggressive', f(0.9)",
-        "ask": "level_for_pressure(0.5) must return 'normal' and level_for_pressure(0.9) must return 'aggressive'",
+        "id": "report-normalize-non-ok",
+        "file": "trimtok/report.py",
+        "original": '    if r.get("gate") != "ok":',
+        "buggy": '    if r.get("gate") == "ok":',
+        "probe": "from trimtok.report import _normalize_row_sizes as f\n"
+                 "assert f({'before': 1000, 'after': 200, 'gate': 'ok'}) == (1000, 200, 800)\n"
+                 "assert f({'before': 1000, 'after': 200, 'gate': 'passthrough_small'}) == (1000, 1000, 0)",
+        "ask": "_normalize_row_sizes must return (before, before, 0) when gate != 'ok' and subtract after when gate == 'ok'",
     },
     {
-        "id": "policy-budget-clamp",
-        "file": "trimtok/policy.py",
-        "original": "    return max(10, int(default * mult))",
-        "buggy": "    return min(10, int(default * mult))",
-        "probe": "from trimtok.policy import budget_for as f\n"
-                 "assert f('aggressive', 120) == 66, f('aggressive', 120)\n"
-                 "assert f('light', 120) == 192, f('light', 120)",
-        "ask": "budget_for('aggressive', 120) must return 66 and budget_for('light', 120) must return 192",
+        "id": "ccr-compressed-zstd-magic",
+        "file": "trimtok/ccr.py",
+        "original": "        return b[5:9] == _ZSTD_FRAME_MAGIC",
+        "buggy": "        return b[5:9] != _ZSTD_FRAME_MAGIC",
+        "probe": "from trimtok.ccr import _ZSTD_FRAME_MAGIC, _is_compressed_payload as f\n"
+                 "assert f(b'zstd:' + _ZSTD_FRAME_MAGIC + b'data') is True\n"
+                 "assert f(b'zstd:not-a-frame') is False",
+        "ask": "_is_compressed_payload must return True only when bytes after 'zstd:' match _ZSTD_FRAME_MAGIC",
     },
     {
-        "id": "policy-fold-threshold",
-        "file": "trimtok/policy.py",
-        "original": '    return _LEVEL_FOLD.get(level, 8)',
-        "buggy": '    return _LEVEL_FOLD.get(level, 80)',
-        "probe": "from trimtok.policy import fold_min_lines as f\n"
-                 "assert f('normal') == 8, f('normal')\n"
-                 "assert f('aggressive') == 4, f('aggressive')",
-        "ask": "fold_min_lines('normal') must return 8 and fold_min_lines('aggressive') must return 4",
+        "id": "cost-net-subtraction",
+        "file": "trimtok/cost.py",
+        "original": "    net_tok = saved_tok - overhead_tok - retrieved_tok",
+        "buggy": "    net_tok = saved_tok - overhead_tok + retrieved_tok",
+        "probe": "import json, tempfile\n"
+                 "from pathlib import Path\n"
+                 "from trimtok.cost import net_report\n"
+                 "p = Path(tempfile.mkdtemp()) / 'usage.jsonl'\n"
+                 "p.write_text(json.dumps({'gate': 'ok', 'saved': 400, 'ts': 1}) + '\\n' + "
+                 "json.dumps({'hook': 'retrieve_out', 'chars': 120, 'ts': 2}) + '\\n')\n"
+                 "r = net_report(p, cpt=4.0)\n"
+                 "assert r['net_tok'] == 70.0, r['net_tok']",
+        "ask": "net_report must subtract retrieved_tok (not add it) when computing net_tok",
     },
     {
-        "id": "policy-secret-path",
-        "file": "trimtok/policy.py",
-        "original": 'r"id_rsa|id_ed25519|id_ecdsa|.*\\.pem|.*\\.key|.*\\.p12|.*\\.pfx|"',
-        "buggy": 'r"id_rsa|id_ed25519|id_ecdsa|.*\\.pem|.*\\.p12|.*\\.pfx|"',
-        "probe": "from trimtok.policy import classify\n"
-                 "assert classify('x'*100, path='server.key').verbatim is True\n"
-                 "assert classify('x'*100, path='server.pem').verbatim is True",
-        "ask": "a file named server.key must be classified verbatim (secret_path)",
+        "id": "guard-skip-tests-path",
+        "file": "trimtok/guard.py",
+        "original": '        if "/tests/" in norm_sub or norm_sub.startswith("tests/"):',
+        "buggy": '        if "/tests/" in norm_sub and norm_sub.startswith("tests/"):',
+        "probe": "from trimtok.guard import check_write_args as f\n"
+                 "stub = '[tt:' + 'folded L10-L40 (30L) #abc123]\\n'\n"
+                 "assert f('write_file', {'path': 'tests/test_x.py', 'content': stub}) is None\n"
+                 "assert f('write_file', {'path': 'src/app.py', 'content': stub}) is not None",
+        "ask": "check_write_args must skip either '/tests/' anywhere in the path or paths starting with 'tests/'",
     },
     {
         "id": "core-progress-regex",

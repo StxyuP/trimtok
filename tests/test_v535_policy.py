@@ -206,11 +206,11 @@ class TestFixAccuracyBenchmarkCanFail(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_correct_patch_passes(self):
-        ok, err = self._run("policy-budget-clamp", "    return max(10, int(default * mult))")
+        ok, err = self._run("report-normalize-non-ok", '    if r.get("gate") != "ok":')
         self.assertTrue(ok, err)
 
     def test_wrong_patch_fails(self):
-        ok, _ = self._run("policy-budget-clamp", "    return min(10, int(default * mult))")
+        ok, _ = self._run("report-normalize-non-ok", '    if r.get("gate") == "ok":')
         self.assertFalse(ok, "the probe must reject the still-buggy line")
 
     def test_extract_line_reads_numbered_reply(self):
