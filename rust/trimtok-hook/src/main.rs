@@ -17,6 +17,7 @@ mod common;
 mod guard;
 mod pre_invocation;
 mod pre_tool_use;
+mod read_gate;
 mod run;
 
 use common::emit_json;
@@ -53,6 +54,10 @@ fn run(sub: &str) -> Option<Value> {
             Some(v) if v.is_object() => pre_tool_use::handle(v.as_object().unwrap()),
             _ => json!({"decision": "allow"}),
         }),
+        "read-gate" => Some(match payload {
+            Some(v) if v.is_object() => read_gate::handle(v.as_object().unwrap(), &raw),
+            _ => json!({"decision": "allow"}),
+        }),
         _ => None,
     }
 }
@@ -63,9 +68,9 @@ fn main() {
     if sub == "run" {
         std::process::exit(run::main_run(&args[2..]));
     }
-    if sub != "pre-invocation" && sub != "pre-tool-use" {
+    if sub != "pre-invocation" && sub != "pre-tool-use" && sub != "read-gate" {
         eprintln!(
-            "usage: trimtok-hook <pre-invocation|pre-tool-use|run>  (JSON payload on stdin, or <script> [cwd] for run)"
+            "usage: trimtok-hook <pre-invocation|pre-tool-use|read-gate|run>  (JSON payload on stdin, or <script> [cwd] for run)"
         );
         std::process::exit(2);
     }

@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python scripts/agy_pre_read_gate.py",
+            "command": "bin/trimtok-hook read-gate",
             "timeout": 10
           }
         ]
