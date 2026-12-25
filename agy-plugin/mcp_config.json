@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "batch": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/agy_batch_mcp.py"
+      ]
+    }
+  }
+}

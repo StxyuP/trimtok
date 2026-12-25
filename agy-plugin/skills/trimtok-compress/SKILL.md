@@ -44,6 +44,7 @@ When the Trimtok Antigravity plugin is enabled, deterministic lifecycle hooks ru
 - **PreInvocation:** emits 0-model-token UI tips (`user_markdown`) at 100k/160k context, 4m–5m cache-TTL pre-warnings, and >=5m cold-cache alerts; auto-rearms after `/compact`.
 - **PreToolUse (`read_file` / `view_file`):** 100% full-res Vision/media bypass; CCR-backed lockfile & giant single-line (`>20 KB`) gates; contiguous-union read dedupe; whole-file Auto-Skeleton (code + Markdown/JSON/YAML/TOML). Repeat the same call once to override.
 - **PreToolUse (`run_command`, writes, searches, `read_board`, `invoke_subagent`):** cross-platform noisy command wrapping; write cache-invalidation, `[tt:...]` stub write-back guard, and prefix-edit cache guard (`>=80k`); search dedupe; `read_board` default `limit=25`; concise subagent budget rule.
+- **MCP `batch_search` (`mcp_config.json`):** prefer a single `batch_search` call over serial `Get-ChildItem`/`Select-String`/read-only `git` commands (up to 20 queries, concurrent, `<=8.8 KB` UTF-8 cap with lossless CCR `#ref`).
 - **Kill switches:** `TRIMTOK_AGY_DISABLE=1` (all), `TRIMTOK_AGY_CACHE_GUARD=0`, `TRIMTOK_AGY_READ_GATE=0`, `TRIMTOK_AGY_DEDUPE=0`, `TRIMTOK_AGY_WRAP=0`, `TRIMTOK_AGY_SUBAGENT_HINT=0`.
 
 ## Rules
