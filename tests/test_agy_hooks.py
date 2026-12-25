@@ -285,6 +285,66 @@ class TestAgyHooks(unittest.TestCase):
         self.assertNotIn("overwrite", skip_res)
         self.assertEqual(pre_tool._ps_quote("a'b"), "'a''b'")
 
+    def test_pre_tool_use_wraps_powershell_search_cmdlets(self) -> None:
+        """Verify Get-ChildItem and Select-String wrap while git status stays unwrapped."""
+        import agy_pre_tool_use as pre_tool
+
+        for cmd in ("Get-ChildItem -Recurse", "gci src", "Select-String -Pattern foo", "sls bar"):
+            res = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}})
+            self.assertIn("agy_run_compressed.py", res.get("overwrite", {}).get("CommandLine", ""), cmd)
+        git_status = pre_tool.handle_pre_tool_use({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+        self.assertNotIn("overwrite", git_status)
+
+    def test_normalize_terminal_output_strips_ansi_and_progress_frames(self) -> None:
+        """Verify ANSI CSI/OSC sequences and carriage-return spinner frames collapse cleanly."""
+        import agy_run_compressed as runner
+
+        raw = "\x1b[32mok\x1b[0m\nloading 10%\rloading 100%\n\x1b[2Ktemp\x1b[2K\nไทยทดสอบ\r\ndone"
+        out = runner._normalize_terminal_output(raw)
+        self.assertEqual(out, "ok\nloading 100%\nไทยทดสอบ\ndone")
+
+    def test_cap_inline_utf8_bounds_bytes_and_persists_ccr(self) -> None:
+        """Verify oversized output is head-tail capped within max_bytes with a CCR ref."""
+        import agy_run_compressed as runner
+
+        raw = "\n".join(f"line-{i:04d} ไทย " + ("x" * 60) for i in range(250))
+        stored: list[str] = []
+
+        def _fake_put(payload: str) -> str:
+            stored.append(payload)
+            return "#cTest1"
+
+        capped, ref, did_cap = runner._cap_inline_utf8(raw, raw, 8800, _fake_put)
+        self.assertTrue(did_cap)
+        self.assertEqual(ref, "#cTest1")
+        self.assertEqual(stored, [raw])
+        self.assertLessEqual(len(capped.encode("utf-8")), 8800)
+        self.assertIn("[tt:inline_cap", capped)
+        self.assertIn("line-0000", capped)
+        self.assertIn("line-0249", capped)
+
+    def test_cap_inline_utf8_fails_open_without_ccr_ref(self) -> None:
+        """Verify oversized output returns unchanged when CCR persistence fails or cap is disabled."""
+        import agy_run_compressed as runner
+
+        raw = "a" * 12000
+        out_fail, ref_fail, did_fail = runner._cap_inline_utf8(raw, raw, 8800, lambda _: None)
+        self.assertFalse(did_fail)
+        self.assertEqual(ref_fail, "")
+        self.assertEqual(out_fail, raw)
+
+        out_off, _, did_off = runner._cap_inline_utf8(raw, raw, 0, lambda _: "#cNever")
+        self.assertFalse(did_off)
+        self.assertEqual(out_off, raw)
+
+    def test_build_subprocess_env_defaults_ci_with_opt_out(self) -> None:
+        """Verify CI=1 is defaulted unless CI is already set or TRIMTOK_AGY_NO_CI=1."""
+        import agy_run_compressed as runner
+
+        self.assertEqual(runner._build_subprocess_env({})["CI"], "1")
+        self.assertEqual(runner._build_subprocess_env({"CI": ""})["CI"], "")
+        self.assertNotIn("CI", runner._build_subprocess_env({"TRIMTOK_AGY_NO_CI": "1"}))
+
     def test_step_idx_fallback_and_tool_telemetry_hook(self) -> None:
         """Verify dedupe works without stepIdx and logs under hook='tool' for trimtok gain."""
         import agy_pre_read_gate as gate

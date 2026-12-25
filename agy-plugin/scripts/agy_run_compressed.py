@@ -35,10 +35,15 @@ from agy_common import (  # noqa: E402
     resolve_ccr_dir,
 )
 
-MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "2048") or 2048)
+MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "4096") or 4096)
+MAX_INLINE_BYTES = int(os.environ.get("TRIMTOK_AGY_MAX_BYTES", "8800") or 8800)
 # ~600 KB transcript or ~160k tokens maps to high context pressure.
 PRESSURE_FULL_BYTES = int(os.environ.get("TRIMTOK_AGY_PRESSURE_BYTES", "600000") or 600000)
 PRESSURE_FULL_TOKENS = int(os.environ.get("TRIMTOK_AGY_PRESSURE_TOKENS", "160000") or 160000)
+
+_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+_LINE_ERASE_CSI_RE = re.compile(r"\x1b\[(?:2K|0?K)")
+_LEADING_CLEAR_TO_EOL_RE = re.compile(r"^(?:\x1b\[(?:[0-9;]*m|[01]?G|\?[0-9;]*[hl]))*(?:\x1b\[0?K)+")
 
 _PRELUDE_CMDS = frozenset(
     {
@@ -221,14 +226,124 @@ def _log_fast(command: str, before: int, ms: float) -> None:
         pass
 
 
-def _log(command: str, raw: str, stats: dict, ms: float) -> None:
+def _normalize_terminal_output(raw: str) -> str:
+    """Strip ANSI escapes and collapse carriage-return or line-erase progress frames."""
+    if not raw or ("\x1b" not in raw and "\r" not in raw):
+        return raw
+    normalized_lines: list[str] = []
+    for raw_line in raw.replace("\r\n", "\n").split("\n"):
+        if not raw_line:
+            normalized_lines.append("")
+            continue
+        had_erase = bool(_LINE_ERASE_CSI_RE.search(raw_line))
+        working = raw_line
+        last_full = working.rfind("\x1b[2K")
+        if last_full != -1:
+            working = working[last_full + 4 :]
+        if "\r" not in working and not had_erase:
+            normalized_lines.append(_ANSI_RE.sub("", working))
+            continue
+        frame = ""
+        for idx, seg in enumerate(working.split("\r")):
+            if idx > 0 and _LEADING_CLEAR_TO_EOL_RE.match(seg):
+                seg = _LEADING_CLEAR_TO_EOL_RE.sub("", seg)
+                frame = _ANSI_RE.sub("", seg)
+                continue
+            clean = _ANSI_RE.sub("", seg)
+            if clean:
+                frame = clean
+        if had_erase and not frame:
+            continue
+        normalized_lines.append(frame)
+    return "\n".join(normalized_lines)
+
+
+def _slice_utf8_bytes(text: str, max_bytes: int, from_end: bool = False) -> str:
+    """Slice text to at most max_bytes UTF-8 bytes without splitting code points."""
+    if max_bytes <= 0 or not text:
+        return ""
+    data = text.encode("utf-8")
+    if len(data) <= max_bytes:
+        return text
+    if from_end:
+        return data[-max_bytes:].decode("utf-8", errors="ignore")
+    return data[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _cap_inline_utf8(
+    text: str,
+    raw_combined: str,
+    max_bytes: int,
+    ccr_put: object,
+    existing_ref: str = "",
+) -> tuple[str, str, bool]:
+    """Fold oversized output into head/tail within max_bytes after persisting raw text to CCR."""
+    if max_bytes <= 0:
+        return text, existing_ref, False
+    encoded_len = len(text.encode("utf-8"))
+    if encoded_len <= max_bytes:
+        return text, existing_ref, False
+    ref = existing_ref
+    if not ref and callable(ccr_put):
+        try:
+            ref = str(ccr_put(raw_combined) or "")
+        except Exception:
+            ref = ""
+    if not ref:
+        # Fail-open when raw payload cannot be persisted safely in CCR.
+        return text, "", False
+    raw_bytes = len(raw_combined.encode("utf-8"))
+    marker = f"\n[tt:inline_cap {raw_bytes}B->{max_bytes}B {ref} — retrieve raw via trimtok_retrieve]\n"
+    marker_bytes = len(marker.encode("utf-8"))
+    budget = max_bytes - marker_bytes
+    if budget < 64:
+        return _slice_utf8_bytes(marker.strip(), max_bytes), ref, True
+    head_budget = int(budget * 0.55)
+    tail_budget = budget - head_budget
+    lines = text.splitlines()
+    head_parts: list[str] = []
+    head_used = 0
+    for ln in lines:
+        add = len((ln + "\n").encode("utf-8"))
+        if head_used + add > head_budget:
+            break
+        head_parts.append(ln)
+        head_used += add
+    tail_parts: list[str] = []
+    tail_used = 0
+    for ln in reversed(lines[len(head_parts) :]):
+        add = len((ln + "\n").encode("utf-8"))
+        if tail_used + add > tail_budget:
+            break
+        tail_parts.append(ln)
+        tail_used += add
+    tail_parts.reverse()
+    if not head_parts and not tail_parts:
+        head_text = _slice_utf8_bytes(text, head_budget)
+        tail_text = _slice_utf8_bytes(text, tail_budget, from_end=True)
+        return f"{head_text}{marker}{tail_text}", ref, True
+    head_text = "\n".join(head_parts)
+    tail_text = "\n".join(tail_parts)
+    return f"{head_text}{marker}{tail_text}", ref, True
+
+
+def _build_subprocess_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """Return subprocess environment defaulting CI=1 unless already set or opted out."""
+    env = dict(os.environ if base_env is None else base_env)
+    no_ci = env.get("TRIMTOK_AGY_NO_CI", "").strip().lower() in ("1", "true", "yes", "on")
+    if not no_ci and "CI" not in env:
+        env["CI"] = "1"
+    return env
+
+
+def _log(command: str, raw: str, stats: dict, ms: float, after_text: str | None = None) -> None:
     """Record a compressed terminal invocation to Trimtok usage telemetry."""
     try:
         from trimtok import _terminal_shape, _usage
 
         before = len(raw)
         gate = stats.get("gate")
-        after = int(stats.get("after_chars") or 0) if gate == "ok" else before
+        after = len(after_text) if after_text is not None else (int(stats.get("after_chars") or 0) if gate == "ok" else before)
         if not after:
             after = before
         # Never let telemetry I/O warnings leak into tool stdout/stderr.
@@ -292,6 +407,7 @@ def main() -> int:
             proc = subprocess.run(
                 exec_cmd,
                 cwd=cwd,
+                env=_build_subprocess_env(),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -301,47 +417,66 @@ def main() -> int:
             sys.stderr.write(f"trimtok: cannot start command: {exc}\n")
             return 1
 
-        combined = (proc.stdout or "") + (proc.stderr or "")
+        raw_combined = (proc.stdout or "") + (proc.stderr or "")
+        combined = _normalize_terminal_output(raw_combined)
         command = _command_name(text, raw_cmd=raw_cmd)
         compress_cmd = raw_cmd or command
         compressed, stats = combined, {}
         compress_started = time.perf_counter()
-        if len(combined) < MIN_CHARS:
+        exceeds_cap = MAX_INLINE_BYTES > 0 and len(combined.encode("utf-8")) > MAX_INLINE_BYTES
+        if len(combined) < MIN_CHARS and not exceeds_cap:
             compress_ms = (time.perf_counter() - compress_started) * 1000.0
             if compressed and not compressed.endswith("\n"):
                 compressed += "\n"
             sys.stdout.write(compressed)
             sys.stdout.flush()
-            _log_fast(command, len(combined), compress_ms)
+            _log_fast(command, len(raw_combined), compress_ms)
             return int(proc.returncode or 0)
+        ccr_put = None
+        ccr_ref = ""
         try:
             from trimtok import ccr, compress_terminal
 
-            compressed, stats = compress_terminal(
-                compress_cmd,
-                combined,
-                min_chars=MIN_CHARS,
-                session_id=session_id,
-                pressure=pressure,
-                exit_code=proc.returncode,
-            )
-            if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
-                ref = ccr.put(combined)
-                digest = stats.get("digest")
-                if ref and digest:
-                    compressed = compressed.replace(f"#{digest}", ref)
-                elif not ref:
-                    compressed = combined
+            ccr_put = ccr.put
+            if len(combined) >= MIN_CHARS:
+                compressed, stats = compress_terminal(
+                    compress_cmd,
+                    combined,
+                    min_chars=MIN_CHARS,
+                    session_id=session_id,
+                    pressure=pressure,
+                    exit_code=proc.returncode,
+                )
+                if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
+                    ref = ccr.put(raw_combined)
+                    digest = stats.get("digest")
+                    if ref and digest:
+                        ccr_ref = str(ref)
+                        compressed = compressed.replace(f"#{digest}", ccr_ref)
+                    elif not ref:
+                        compressed = combined
         except Exception as exc:  # never lose the real output on a compressor bug
             sys.stderr.write(f"trimtok: compression skipped ({exc})\n")
             compressed = combined
+        compressed, ccr_ref, capped = _cap_inline_utf8(
+            compressed,
+            raw_combined,
+            MAX_INLINE_BYTES,
+            ccr_put,
+            existing_ref=ccr_ref,
+        )
+        if capped:
+            stats = dict(stats)
+            stats["gate"] = "ok"
+            stats["reason"] = "inline_cap"
+            stats["after_chars"] = len(compressed)
         compress_ms = (time.perf_counter() - compress_started) * 1000.0
 
         if compressed and not compressed.endswith("\n"):
             compressed += "\n"
         sys.stdout.write(compressed)
         sys.stdout.flush()
-        _log(command, combined, stats, compress_ms)
+        _log(command, raw_combined, stats, compress_ms, after_text=compressed)
         return int(proc.returncode or 0)
     finally:
         # Clean up ephemeral hook wrapper scripts so temp dir never accumulates clutter.

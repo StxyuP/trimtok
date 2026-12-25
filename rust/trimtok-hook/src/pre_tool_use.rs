@@ -47,7 +47,7 @@ const SUBAGENT_BUDGET_NOTE: &str =
 // `(?ix)` flags carry over verbatim; the one lookahead in SKIP_RE
 // (`git\s+commit(?![^\n]*-m)`) is evaluated by `git_commit_without_m` below
 // because the `regex` crate has no lookaround.
-const WRAP_PATTERN: &str = r"(?ix)(\b(pytest|unittest|tox|nox|npm|npx|pnpm|yarn|bun|cargo|go|tsc|eslint|ruff|mypy|flake8|black|isort|dotnet|msbuild|make|cmake|docker|kubectl|pip|uv|poetry|conda|rg|grep|node|python|python3|py|mvn|gradle|gradlew)\b|\bgit\s+(diff|log|show|blame|grep|rev-list|ls-files|reflog|shortlog)\b)";
+const WRAP_PATTERN: &str = r"(?ix)(\b(pytest|unittest|tox|nox|npm|npx|pnpm|yarn|bun|cargo|go|tsc|eslint|ruff|mypy|flake8|black|isort|dotnet|msbuild|make|cmake|docker|kubectl|pip|uv|poetry|conda|rg|grep|node|python|python3|py|mvn|gradle|gradlew|get-childitem|gci|select-string|sls)\b|\bgit\s+(diff|log|show|blame|grep|rev-list|ls-files|reflog|shortlog)\b)";
 
 // SKIP_RE with the `git\s+commit(?![^\n]*-m)` alternative replaced by the
 // never-matching `\b\B`; the git-commit case is checked separately.
