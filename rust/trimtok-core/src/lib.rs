@@ -3,11 +3,16 @@ pub mod error;
 pub mod filters;
 pub mod guard;
 pub mod kv_lock;
+pub mod policy;
 pub mod prerewrite;
 pub use error::TtError;
 pub use filters::try_command_filter_impl;
 pub use guard::{find_first_stub_marker_impl, find_stub_markers_impl, StubHit};
 pub use kv_lock::{extract_dynamic_impl, stabilize_prompt_impl, DynamicFragment};
+pub use policy::{
+    budget_for_impl, classify_impl, fold_min_lines_impl, level_for_pressure_impl,
+    model_family_of_impl, toon_allowed_for_impl, PolicyDecision,
+};
 pub use prerewrite::rewrite_argv_impl;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};

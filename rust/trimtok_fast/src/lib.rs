@@ -476,6 +476,60 @@ fn stabilize_prompt(content: &Bound<'_, pyo3::types::PyString>) -> String {
     trimtok_core::stabilize_prompt_impl(&owned)
 }
 
+/// Port of policy.classify returning `(verbatim, reason, level, toon_ok)`.
+#[pyfunction]
+#[pyo3(signature = (text, tool = "", path = "", pressure = 0.0, toon_ok = true, allow_secret_scan = true))]
+fn classify_policy(
+    text: &Bound<'_, pyo3::types::PyString>,
+    tool: &str,
+    path: &str,
+    pressure: f64,
+    toon_ok: bool,
+    allow_secret_scan: bool,
+) -> (bool, String, String, bool) {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    let d = trimtok_core::classify_impl(&owned, tool, path, pressure, toon_ok, allow_secret_scan);
+    (d.verbatim, d.reason.to_string(), d.level.to_string(), d.toon_ok)
+}
+
+/// Port of policy.model_family_of.
+#[pyfunction]
+#[pyo3(signature = (model_name))]
+fn model_family_of(model_name: &str) -> String {
+    trimtok_core::model_family_of_impl(model_name).to_string()
+}
+
+/// Port of policy.toon_allowed_for.
+#[pyfunction]
+#[pyo3(signature = (family, mode = "auto"))]
+fn toon_allowed_for(family: &str, mode: &str) -> bool {
+    trimtok_core::toon_allowed_for_impl(family, mode)
+}
+
+/// Port of policy.level_for_pressure.
+#[pyfunction]
+#[pyo3(signature = (pressure))]
+fn level_for_pressure(pressure: f64) -> String {
+    trimtok_core::level_for_pressure_impl(pressure).to_string()
+}
+
+/// Port of policy.budget_for.
+#[pyfunction]
+#[pyo3(signature = (level, default))]
+fn budget_for(level: &str, default: i64) -> i64 {
+    trimtok_core::budget_for_impl(level, default)
+}
+
+/// Port of policy.fold_min_lines.
+#[pyfunction]
+#[pyo3(signature = (level))]
+fn fold_min_lines(level: &str) -> i64 {
+    trimtok_core::fold_min_lines_impl(level)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -503,5 +557,11 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_stub_markers, m)?)?;
     m.add_function(wrap_pyfunction!(extract_dynamic, m)?)?;
     m.add_function(wrap_pyfunction!(stabilize_prompt, m)?)?;
+    m.add_function(wrap_pyfunction!(classify_policy, m)?)?;
+    m.add_function(wrap_pyfunction!(model_family_of, m)?)?;
+    m.add_function(wrap_pyfunction!(toon_allowed_for, m)?)?;
+    m.add_function(wrap_pyfunction!(level_for_pressure, m)?)?;
+    m.add_function(wrap_pyfunction!(budget_for, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_min_lines, m)?)?;
     Ok(())
 }
