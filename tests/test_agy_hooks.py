@@ -210,7 +210,7 @@ class TestAgyHooks(unittest.TestCase):
 
         doc = self.root / "guide.md"
         sections = []
-        for i in range(1, 30):
+        for i in range(1, 45):
             sections.append(f"## Section {i}\n" + ("body line content here\n" * 35))
         doc.write_text("\n".join(sections), encoding="utf-8")
         payload = {"conversationId": "conv-md", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(doc)}}}

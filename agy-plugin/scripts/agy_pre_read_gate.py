@@ -9,7 +9,7 @@ bypass for media/vision/binary files and single-turn comprehension for code:
     in CCR and denies once with ByteOffset / trimtok_retrieve guidance.
   * Contiguous-union & sub-slice duplicate read dedupe within recent steps
     (auto-invalidated on file write/edit and on /compact).
-  * Whole-file Auto-Skeleton Gate (>=16 KB & >=400 lines for code, or >=16 KB for
+  * Whole-file Auto-Skeleton Gate (>=32 KB & >=800 lines for code, or >=32 KB for
     large JSON/YAML/TOML/Markdown outlines) with CCR ref and repeat-to-override.
 
 Kill switches: TRIMTOK_AGY_DISABLE=1, TRIMTOK_AGY_READ_GATE=0, TRIMTOK_AGY_DEDUPE=0.
@@ -381,8 +381,8 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
         return allow
 
     started = time.perf_counter()
-    min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 16_384, min_val=1024)
-    min_lines = env_int("TRIMTOK_AGY_READ_MIN_LINES", 400, min_val=50)
+    min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 32_768, min_val=1024)
+    min_lines = env_int("TRIMTOK_AGY_READ_MIN_LINES", 800, min_val=50)
     max_reason_chars = env_int("TRIMTOK_AGY_READ_MAX_CHARS", 5500, min_val=800)
     single_line_limit = env_int("TRIMTOK_AGY_SINGLE_LINE_BYTES", 20_480, min_val=2048)
     dup_window = env_int("TRIMTOK_AGY_DUP_WINDOW", 15, min_val=1)

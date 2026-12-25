@@ -292,7 +292,7 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
     }
 
     let single_line_limit = env_int("TRIMTOK_AGY_SINGLE_LINE_BYTES", 20_480, 2048) as usize;
-    let min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 16_384, 1024);
+    let min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 32_768, 1024);
     let (eff_end, max_line_bytes) = inspect_slice_metrics(&path, start_line, end_opt);
 
     // 2. Giant single-line spill guard (>20 KB) requires CCR in Python.
@@ -300,7 +300,7 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
         return delegate_python(raw_stdin);
     }
 
-    // 3. Whole-file skeleton candidate (>=16 KB code/structured) delegates to Python for AST/CCR.
+    // 3. Whole-file skeleton candidate (>=32 KB code/structured) delegates to Python for AST/CCR.
     if !is_bounded
         && file_size >= min_bytes
         && (CODE_EXTS.contains(&ext.as_str()) || STRUCTURED_EXTS.contains(&ext.as_str()))
