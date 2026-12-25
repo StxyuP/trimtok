@@ -5,8 +5,10 @@ path it was read from or the exact command that produced it), so any number here
 traced back and re-derived.
 
 ```
-python eval/build_corpus.py            # (re)build corpus/*.json from this machine
 python eval/eval_real.py --label x     # measure, writes eval/result-x.json
+python eval/audit_honesty.py           # claimed vs proven chars (announce + recover + patch-safe)
+python eval/fix_accuracy.py            # 8-task bug-locate accuracy over real modules
+python eval/decision_eval.py           # critical action-token retention across 3 failures
 ```
 
 `eval_real.py` calls the same entry points Hermes calls (`compress_terminal`,
@@ -29,23 +31,22 @@ higher than blended production traffic (9.5%). Use it for *deltas*, never as a h
 | C4 | every top-level `def`/`class` name survives (code outline invariant) |
 | C5 | a read_file payload is byte-identical or replaced by content whose refs restore it |
 
-Baseline at v5.3.3 (32 payloads, 1,135,441 chars): **73.14%** reduction, 20/32 touched,
-0 gate failures. Every folded line is resolvable through a `#ref`, patch-safe
-(`LINE|` ordering checked), and announced in the output -- `file_skeleton`
-headers now carry `[folded=N L -> trimtok_retrieve]`.
+Baseline at `v5.15.0` (32 payloads, 1,135,441 chars, 2026-12-25): **72.53%**
+reduction (`823,487` chars saved), `19/32` touched, `0` gate failures, `5`
+policy/instruction files kept verbatim at 0%. Every folded line is resolvable
+through a `#ref`, patch-safe (`LINE|` ordering checked), and announced in the
+output.
 
-## Ceiling probe (how far can we go without harming intelligence)
+## Honesty audit & accuracy checks
 
 ```
-python eval/probe_ceiling.py      # per-payload: hidden lines, anchor retention, fault announcement
 python eval/audit_honesty.py      # claimed vs proven reduction (announce + recover + patch-safe)
+python eval/fix_accuracy.py       # 8/8 (100%) locate accuracy at 65.3% token reduction
+python eval/decision_eval.py      # 3/3 scenarios visible, 9/9 critical action tokens retained
 ```
 
 - **SILENT LINE LOSS:** every hidden line must resolve via `#ref` (currently 0).
-- **ANCHOR RETENTION:** navigation anchors (file:line, paths, test ids, error
-  classes) surviving in visible text, averaged by payload weight. Log dumps
-  fold below 0.8 by design (old-turn history is legitimately windowed);
-  code/diff/test payloads stay at 1.0.
-- **UNANNOUNCED FAULTS:** terminal fault lines hidden without `errors_hidden=N`.
-- **PROVEN REDUCTION:** savings that survive announce + recover + patch-order
-  checks (v5.3.3: 73.14% claimed = 73.14% proven).
+- **UNPROVEN REDUCTION:** claimed chars that fail announce, recovery, or
+  patch-order checks (currently `0`).
+- **PROVEN REDUCTION (`v5.15.0`):** `72.53%` claimed = `72.53%` proven
+  (`823,487 / 1,135,441` chars).

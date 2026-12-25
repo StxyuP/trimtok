@@ -126,11 +126,13 @@ Every number below was run locally on 2026-12-25 (Windows 11, CPython 3.14, Rust
 | :--- | :--- | :--- |
 | **32-payload honesty audit** | `python eval/audit_honesty.py` | **72.53% proven** (`823,487 / 1,135,441 chars`), **0 unproven chars**, 0 silent line loss |
 | **Live 200 ms latency guard** | `python eval/eval_real.py` | **72.53%** reduction, `0 / 32` guard trips on idle run, `0` gate failures, `5` policy files verbatim at 0% |
+| **Bug-locate accuracy** | `python eval/fix_accuracy.py` | **8 / 8 (100.0%)** locate accuracy at **65.3%** token reduction (`69,305 → 24,017 tok`) |
 | **Decision equivalence** | `python eval/decision_eval.py` | **PASS**: `3 / 3` failure scenarios visible, `9 / 9` critical action tokens retained (`91.2%` mean reduction) |
 | **Rust vs Python hook parity** | `python rust/hook-parity/check.py` | **166 / 166 identical** across `59` scenarios (`trimtok-hook` vs Python scripts) |
-| **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **26 passed, 0 failed** (`21` `trimtok-core`, `5` `trimtok-hook`) |
+| **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **27 passed, 0 failed** (`21` `trimtok-core`, `6` `trimtok-hook`) |
+| **Python regression suite** | `python -m pytest tests/ -q` | **433 passed, 1 skipped** |
 
-> Measured end-to-end including follow-up reads and retrieval overhead: run `python -m trimtok cost --days 7` and `python -m trimtok gain --days 7` to see net tokens saved on your own workload. Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through at 0% (`gate=passthrough_policy`).
+> Measured end-to-end including follow-up reads, `ccr_exec` output (never double-counted), and schema overhead: run `python -m trimtok cost --days 7` to see net tokens and estimated runway multiplier (`1 / (1 - w·s)`), or `python -m trimtok gain --days 7` for shape/tool breakdowns. Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through at 0% (`gate=passthrough_policy`).
 
 <a id="comparison"></a>
 ## How trimtok Compares
@@ -168,7 +170,7 @@ python -m trimtok kv-lock system_prompt.md
 python -m trimtok doctor --json                           # SQLite, FTS5, hook path, and telemetry check
 python -m trimtok guard-check ~/.agents/skills --json     # Scan for persisted [tt:...] stubs
 python -m trimtok gain --days 7                           # Savings by shape, tool, and command
-python -m trimtok cost --days 7                           # Net tokens after overhead and retrieval
+python -m trimtok cost --days 7                           # Net tokens + est. runway multiplier
 python -m trimtok purge --older-than 168 --max-mb 50      # 7-day TTL + LRU size cap
 ```
 
@@ -190,7 +192,7 @@ A monotonic 200 ms deadline runs inside the regex and AST loops (and a 1.5 s fai
 Yes. Secrets (`.env`, private keys, AWS/GitHub/OpenAI/Slack/JWT tokens scanned at head and tail), security configs, and instruction playbooks stay verbatim by default.
 
 **How do I reproduce the test suites locally?**
-Run `python -m pytest tests/ -q`, `cargo test --manifest-path rust/Cargo.toml`, `python rust/hook-parity/check.py`, and any script under `eval/` (`audit_honesty.py`, `eval_real.py`, `decision_eval.py`).
+Run `python -m pytest tests/ -q`, `cargo test --manifest-path rust/Cargo.toml`, `python rust/hook-parity/check.py`, and the scripts under `eval/` (`audit_honesty.py`, `eval_real.py`, `fix_accuracy.py`, `decision_eval.py`).
 
 ## Documentation & Ecosystem
 

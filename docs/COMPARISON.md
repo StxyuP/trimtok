@@ -105,9 +105,11 @@ Synthetic evals and production telemetry are never mixed:
 | --- | --- | --- |
 | `eval/audit_honesty.py` (`v5.15.0`, 2026-12-25) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** proven char reduction (`823,487` chars), **0** unproven chars |
 | `eval/eval_real.py` (`v5.15.0`, 2026-12-25) | Live 200 ms latency guard over corpus | **72.53%** reduction, `0 / 32` guard trips, `5` policy files verbatim at 0% |
+| `eval/fix_accuracy.py` (`v5.15.0`, 2026-12-25) | Bug-locate accuracy over 8 real modules (no LLM) | **8 / 8 (100.0%)**, **65.3%** token reduction (`69,305 → 24,017 tok`) |
 | `eval/decision_eval.py` (`v5.15.0`, 2026-12-25) | Critical action tokens retained | **3 / 3** failure scenarios visible, **9 / 9** tokens retained (`91.2%` mean reduction) |
 | `rust/hook-parity/check.py` (`v5.15.0`, 2026-12-25) | Rust `trimtok-hook` vs Python hook scripts | **166 / 166 identical** across `59` scenarios |
-| `cargo test --manifest-path rust/Cargo.toml` (`v5.15.0`) | Rust workspace unit & contract tests | **26 passed, 0 failed** (`21` `trimtok-core`, `5` `trimtok-hook`) |
+| `cargo test --manifest-path rust/Cargo.toml` (`v5.15.0`) | Rust workspace unit & contract tests | **27 passed, 0 failed** (`21` `trimtok-core`, `6` `trimtok-hook`) |
+| `python -m pytest tests/ -q` (`v5.15.0`) | Full Python regression suite | **433 passed, 1 skipped** |
 | `usage.jsonl` (historical `5.9.8` cohort, 2026-12-01) | Real hook traffic, chars delivered | **19.4%** on 4,008 events |
 | `usage.jsonl` (historical `5.9.4` cohort, 2026-11-15) | Real hook traffic, same method | **33.2%** on 414 events |
 
