@@ -117,7 +117,7 @@ multiple releases.
 ## Reproduce it
 
 ```bash
-git clone https://github.com/Stxyu-p/trimtok && cd trimtok
+git clone https://github.com/StxyuP/trimtok && cd trimtok
 python -m pip install -r requirements-dev.txt   # runtime deps + pytest
 python -m unittest discover -s tests  # test_core + version_sync (unittest)
 python -m pytest tests/ -q                    # 280 total pytest cases

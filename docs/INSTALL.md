@@ -8,7 +8,7 @@ else. There is no server, no daemon, and no per-client registration step.
 ## 1. Clone and install the deps
 
 ```bash
-git clone https://github.com/Stxyu-p/trimtok trimtok
+git clone https://github.com/StxyuP/trimtok trimtok
 cd trimtok
 python -m venv .venv                    # optional but recommended on multi-Python boxes
 # Windows: .venv\Scripts\activate   POSIX: source .venv/bin/activate
@@ -99,7 +99,7 @@ integrity, FTS5 sync, telemetry, CCR retention cap vs measured put rate).
 Hermes plugin setup:
 
 ```bash
-git clone https://github.com/Stxyu-p/trimtok ~/.hermes/plugins/trimtok
+git clone https://github.com/StxyuP/trimtok ~/.hermes/plugins/trimtok
 hermes plugins enable trimtok
 ```
 

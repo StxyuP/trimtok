@@ -68,23 +68,23 @@ failed transform passes the original through untouched.
 
 ## Docs
 
-- [README](https://github.com/Stxyu-p/trimtok/blob/main/README.md): what it does,
+- [README](https://github.com/StxyuP/trimtok/blob/main/README.md): what it does,
   install, configuration, per-lane mechanisms.
-- [Install and wiring](https://github.com/Stxyu-p/trimtok/blob/main/docs/INSTALL.md):
+- [Install and wiring](https://github.com/StxyuP/trimtok/blob/main/docs/INSTALL.md):
   git-clone install (the only channel), where the CCR store
   lives, and how the Hermes plugin / Antigravity hooks wire in.
-- [How trimtok compares](https://github.com/Stxyu-p/trimtok/blob/main/docs/COMPARISON.md):
+- [How trimtok compares](https://github.com/StxyuP/trimtok/blob/main/docs/COMPARISON.md):
   head-to-head table against LLMLingua, claw-compactor, leanctx, squeez,
   token-crunch, glyphdown and cctx, plus why their percentages are not comparable,
   and where trimtok is weaker.
-- [Changelog](https://github.com/Stxyu-p/trimtok/blob/main/CHANGELOG.md): every
+- [Changelog](https://github.com/StxyuP/trimtok/blob/main/CHANGELOG.md): every
   release with the measurement that justified it.
-- [Token-saver research notes](https://github.com/Stxyu-p/trimtok/blob/main/docs/research-token-saver.md)
+- [Token-saver research notes](https://github.com/StxyuP/trimtok/blob/main/docs/research-token-saver.md)
 
 ## Install
 
 ```bash
-git clone https://github.com/Stxyu-p/trimtok trimtok
+git clone https://github.com/StxyuP/trimtok trimtok
 cd trimtok
 python -m pip install -r requirements.txt   # runtime deps: msgspec, rapidfuzz, tiktoken, zstandard
 python -m trimtok gain               # what it actually saved, from your own telemetry
@@ -92,4 +92,4 @@ python -m trimtok gain               # what it actually saved, from your own tel
 
 ## Optional
 
-- [Issues](https://github.com/Stxyu-p/trimtok/issues)
+- [Issues](https://github.com/StxyuP/trimtok/issues)
