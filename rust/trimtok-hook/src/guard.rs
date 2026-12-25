@@ -1,21 +1,7 @@
-//! Stub write-back guard for the AGY PreToolUse hook.
-//!
-//! The Python hook (`agy_pre_tool_use._check_stub_write`) first tries
-//! `from trimtok.guard import check_write_args` and only falls back to its own
-//! inline patterns when the `trimtok` package is not importable. In the shipped
-//! layout the plugin lives inside the trimtok checkout (and `pip install
-//! trimtok` puts the package on sys.path), so the primary path is what actually
-//! runs; this module reproduces `trimtok.guard.check_write_args` exactly —
-//! same `_EDIT_TOOLS` gate (note: `multi_replace_file_content` is NOT in that
-//! set, so it is not blocked, same as the Python primary path), same content
-//! keys, same per-line fence/backtick scan, same nine patterns, same 140-char
-//! marker truncation, same message text. `rust/hook-parity/check.py` diffs it
-//! against the Python script, which imports trimtok.guard in the repo venv.
+//! Stub write-back guard for the AGY PreToolUse hook backed by `trimtok-core`.
 
-use crate::common::{char_prefix, first_truthy_strip, py_splitlines, py_strip};
-use regex::Regex;
+use crate::common::{first_truthy_strip, py_strip};
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
 
 const EDIT_TOOLS: [&str; 11] = [
     "patch",
@@ -47,84 +33,9 @@ const WRITE_CONTENT_KEYS: [&str; 11] = [
 
 const NESTED_LIST_KEYS: [&str; 3] = ["operations", "edits", "ReplacementChunks"];
 
-const STUB_PATTERNS: [&str; 9] = [
-    r"\[tt:prose\s+L\d+-L\d+\s+\(\d+L\)(?:\s+#[0-9A-Za-z]+)?[^\]]*\]",
-    r"\[tt:body\s+L\d+-L\d+\s+\(\d+L\s+of\s+[^)\]]+\)(?:\s+#[0-9A-Za-z]+)?[^\]]*\]",
-    r"\[tt:folded\s+(?:L\d+-L\d+\s+\(\d+L\)|\d+\s+chars\s+#[0-9A-Za-z]+)[^\]]*\]",
-    r"\[tt:(?:file_delta|file_large|file_unchanged|lockfile)\b[^\]]*(?:#[0-9A-Za-z]+|path=)[^\]]*\]",
-    r"\[tt:(?:pointer_large|timeout_bounded)\b[^\]]*#[0-9A-Za-z]+[^\]]*\]",
-    r"\[tt:stashed\s+(?:\d+\s+chars|[^\]]*trimtok_retrieve\s+'#c?[0-9A-Za-z]+')[^\]]*\]",
-    r"\[tt:(?:checkpoint|skill_cached|masked|headtail)\b[^\]]*#[0-9A-Za-z]+[^\]]*\]",
-    r"\[\.\.\.\s*(?:implementation body folded|L\d+-L\d+\s+\(\d+\s+unchanged lines in #[\w]+\)|[\d,]+\s+lines in CCR)[^\]]*\]",
-    r"\[@#c[0-9A-Za-z]+(?:x\d+)?\]",
-];
-
-fn stub_regexes() -> &'static Vec<Regex> {
-    static RE: OnceLock<Vec<Regex>> = OnceLock::new();
-    RE.get_or_init(|| {
-        STUB_PATTERNS
-            .iter()
-            .map(|p| Regex::new(p).expect("stub pattern"))
-            .collect()
-    })
-}
-
-fn inline_backtick_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"`[^`\n]+`").expect("backtick regex"))
-}
-
-fn fence_line_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^\s*(`{3,}|~{3,})").expect("fence regex"))
-}
-
-/// First concrete stub marker outside fenced blocks and inline backticks
-/// (`find_stub_markers(text)[0]["marker"]`), truncated to 140 code points.
+/// First concrete stub marker outside fenced blocks and inline backticks, truncated to 140 chars.
 pub fn find_first_stub_marker(text: &str) -> Option<String> {
-    if text.is_empty() {
-        return None;
-    }
-    if char_prefix(text, 600).contains("trimtok-guard:emit") {
-        // Module that prints stub templates: its markers are output, not corruption.
-        return None;
-    }
-    if !text.contains("[tt:") && !text.contains("[@#") && !text.contains("[...") {
-        return None;
-    }
-    let mut in_fence = false;
-    let mut fence_char = '\0';
-    let mut fence_len = 0usize;
-    for line in py_splitlines(text) {
-        if let Some(cap) = fence_line_re().captures(&line) {
-            let marker = cap.get(1).map(|m| m.as_str()).unwrap_or("");
-            if let Some(first) = marker.chars().next() {
-                if !in_fence {
-                    in_fence = true;
-                    fence_char = first;
-                    fence_len = marker.chars().count();
-                } else if first == fence_char && marker.chars().count() >= fence_len {
-                    in_fence = false;
-                    fence_char = '\0';
-                    fence_len = 0;
-                }
-            }
-            continue;
-        }
-        if in_fence {
-            continue;
-        }
-        if !line.contains("[tt:") && !line.contains("[@#") && !line.contains("[...") {
-            continue;
-        }
-        let cleaned = inline_backtick_re().replace_all(&line, "");
-        for rx in stub_regexes() {
-            if let Some(m) = rx.find(&cleaned) {
-                return Some(char_prefix(m.as_str(), 140));
-            }
-        }
-    }
-    None
+    trimtok_core::find_first_stub_marker_impl(text)
 }
 
 fn inspect_mapping(tool_name: &str, m: &Map<String, Value>, target_path: &str) -> Option<Value> {

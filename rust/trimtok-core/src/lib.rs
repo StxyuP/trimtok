@@ -1,9 +1,11 @@
 pub mod dialect;
 pub mod error;
 pub mod filters;
+pub mod guard;
 pub mod prerewrite;
 pub use error::TtError;
 pub use filters::try_command_filter_impl;
+pub use guard::{find_first_stub_marker_impl, find_stub_markers_impl, StubHit};
 pub use prerewrite::rewrite_argv_impl;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};

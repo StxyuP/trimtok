@@ -17,56 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-# Inline code spans (`...`) document marker syntax without being live stubs.
-_INLINE_BACKTICK_RE = re.compile(r"`[^`\n]+`")
-_FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-
-# Real persisted Trimtok stub markers carry concrete line ranges, counts, or
-# Base62/hex CCR references (never f-string templates like `L{s}-L{e}`).
-_STUB_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "tt_prose_stub",
-        re.compile(r"\[tt:prose\s+L\d+-L\d+\s+\(\d+L\)(?:\s+#[0-9A-Za-z]+)?[^\]]*\]"),
-    ),
-    (
-        "tt_body_stub",
-        re.compile(r"\[tt:body\s+L\d+-L\d+\s+\(\d+L\s+of\s+[^)\]]+\)(?:\s+#[0-9A-Za-z]+)?[^\]]*\]"),
-    ),
-    (
-        "tt_folded_stub",
-        re.compile(r"\[tt:folded\s+(?:L\d+-L\d+\s+\(\d+L\)|\d+\s+chars\s+#[0-9A-Za-z]+)[^\]]*\]"),
-    ),
-    (
-        "tt_file_stub",
-        re.compile(r"\[tt:(?:file_delta|file_large|file_unchanged|lockfile)\b[^\]]*(?:#[0-9A-Za-z]+|path=)[^\]]*\]"),
-    ),
-    (
-        "tt_bounded_stub",
-        re.compile(r"\[tt:(?:pointer_large|timeout_bounded)\b[^\]]*#[0-9A-Za-z]+[^\]]*\]"),
-    ),
-    (
-        "tt_stashed_stub",
-        re.compile(
-            r"\[tt:stashed\s+(?:\d+\s+chars|[^\]]*trimtok_retrieve\s+'#c?[0-9A-Za-z]+')[^\]]*\]"
-        ),
-    ),
-    (
-        "tt_context_stub",
-        re.compile(
-            r"\[tt:(?:checkpoint|skill_cached|masked|headtail)\b[^\]]*#[0-9A-Za-z]+[^\]]*\]"
-        ),
-    ),
-    (
-        "tt_ellipsis_stub",
-        re.compile(
-            r"\[\.\.\.\s*(?:implementation body folded|L\d+-L\d+\s+\(\d+\s+unchanged lines in #[\w]+\)|[\d,]+\s+lines in CCR)[^\]]*\]"
-        ),
-    ),
-    (
-        "tt_alias_marker",
-        re.compile(r"\[@#c[0-9A-Za-z]+(?:x\d+)?\]"),
-    ),
-)
+from . import trimtok_fast as _FAST
 
 _WRITE_CONTENT_KEYS = (
     "content",
@@ -93,47 +44,13 @@ _TEXT_EXTS = frozenset({
 
 
 def find_stub_markers(text: str) -> list[dict[str, Any]]:
-    """Return concrete Trimtok stub markers found outside inline backticks and fenced code blocks."""
+    """Return concrete Trimtok stub markers via Rust `trimtok_core.find_stub_markers_impl`."""
     if not text or not isinstance(text, str):
         return []
-    if "trimtok-guard:emit" in text[:600]:
-        # Module that prints stub templates: its markers are output, not corruption.
-        return []
-    if "[tt:" not in text and "[@#" not in text and "[..." not in text:
-        return []
-
-    findings: list[dict[str, Any]] = []
-    in_fence = False
-    fence_char = ""
-    fence_len = 0
-    for lineno, line in enumerate(text.splitlines(), 1):
-        fm = _FENCE_LINE_RE.match(line)
-        if fm:
-            marker = fm.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_char = marker[0]
-                fence_len = len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len:
-                in_fence = False
-                fence_char = ""
-                fence_len = 0
-            continue
-        if in_fence:
-            continue
-        if "[tt:" not in line and "[@#" not in line and "[..." not in line:
-            continue
-        cleaned = _INLINE_BACKTICK_RE.sub("", line)
-        for kind, rx in _STUB_PATTERNS:
-            m = rx.search(cleaned)
-            if m:
-                findings.append({
-                    "line": lineno,
-                    "kind": kind,
-                    "marker": m.group(0)[:140],
-                })
-                break
-    return findings
+    return [
+        {"line": line, "kind": kind, "marker": marker}
+        for line, kind, marker in _FAST.find_stub_markers(text)
+    ]
 
 
 def has_persisted_stubs(text: str) -> bool:

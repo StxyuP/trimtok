@@ -437,6 +437,20 @@ fn try_command_filter(command: &str, output: &Bound<'_, PyAny>) -> Option<String
     trimtok_core::try_command_filter_impl(command, &owned)
 }
 
+/// Port of guard.find_stub_markers.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn find_stub_markers(text: &Bound<'_, pyo3::types::PyString>) -> Vec<(usize, String, String)> {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    trimtok_core::find_stub_markers_impl(&owned)
+        .into_iter()
+        .map(|h| (h.line, h.kind.to_string(), h.marker))
+        .collect()
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -461,5 +475,6 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fold_repeats, m)?)?;
     m.add_function(wrap_pyfunction!(rewrite_argv, m)?)?;
     m.add_function(wrap_pyfunction!(try_command_filter, m)?)?;
+    m.add_function(wrap_pyfunction!(find_stub_markers, m)?)?;
     Ok(())
 }
