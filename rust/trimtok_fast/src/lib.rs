@@ -451,6 +451,31 @@ fn find_stub_markers(text: &Bound<'_, pyo3::types::PyString>) -> Vec<(usize, Str
         .collect()
 }
 
+/// Port of kv_lock.extract_dynamic.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn extract_dynamic(content: &Bound<'_, pyo3::types::PyString>) -> Vec<(String, String, String)> {
+    let owned = match content.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(content, '?'),
+    };
+    trimtok_core::extract_dynamic_impl(&owned)
+        .into_iter()
+        .map(|f| (f.name, f.original, f.placeholder))
+        .collect()
+}
+
+/// Port of kv_lock.stabilize_prompt.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn stabilize_prompt(content: &Bound<'_, pyo3::types::PyString>) -> String {
+    let owned = match content.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(content, '?'),
+    };
+    trimtok_core::stabilize_prompt_impl(&owned)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -476,5 +501,7 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rewrite_argv, m)?)?;
     m.add_function(wrap_pyfunction!(try_command_filter, m)?)?;
     m.add_function(wrap_pyfunction!(find_stub_markers, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_dynamic, m)?)?;
+    m.add_function(wrap_pyfunction!(stabilize_prompt, m)?)?;
     Ok(())
 }
