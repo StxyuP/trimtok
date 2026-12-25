@@ -1,6 +1,10 @@
 pub mod dialect;
 pub mod error;
+pub mod filters;
+pub mod prerewrite;
 pub use error::TtError;
+pub use filters::try_command_filter_impl;
+pub use prerewrite::rewrite_argv_impl;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;

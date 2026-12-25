@@ -418,6 +418,25 @@ fn fold_repeats(
     })
 }
 
+/// Port of prerewrite.rewrite_argv.
+#[pyfunction]
+#[pyo3(signature = (argv))]
+fn rewrite_argv(argv: Vec<String>) -> Vec<String> {
+    trimtok_core::rewrite_argv_impl(&argv)
+}
+
+/// Port of filters.try_command_filter.
+#[pyfunction]
+#[pyo3(signature = (command, output))]
+fn try_command_filter(command: &str, output: &Bound<'_, PyAny>) -> Option<String> {
+    let s = output.cast::<pyo3::types::PyString>().ok()?;
+    let owned = match s.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(s, '?'),
+    };
+    trimtok_core::try_command_filter_impl(command, &owned)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -440,5 +459,7 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(unwrap_numbered_lines, m)?)?;
     m.add_function(wrap_pyfunction!(fold_templates, m)?)?;
     m.add_function(wrap_pyfunction!(fold_repeats, m)?)?;
+    m.add_function(wrap_pyfunction!(rewrite_argv, m)?)?;
+    m.add_function(wrap_pyfunction!(try_command_filter, m)?)?;
     Ok(())
 }
