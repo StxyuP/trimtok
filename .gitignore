@@ -56,3 +56,9 @@ tt-agy-hooks-*/
 # Vendored extension binary shipped for git-clone distribution (Rust-only, no fallback).
 !trimtok/trimtok_fast.pyd
 !trimtok/trimtok_fast.abi3.so
+
+# Internal engineering plans and research notes (kept locally, not published).
+docs/QUALITY_PLAN.md
+docs/RUST_DESIGN.md
+docs/research-token-saver.md
+rust/PORT_PLAN.md
