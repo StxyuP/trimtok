@@ -9,7 +9,8 @@
 use crate::common::{
     conv_state_path, env_bool, env_int, is_disabled, load_json_dict, log_agy_event,
     normcase_abspath, parse_conv_state, path_str, py_basename, py_int_value, py_strip,
-    resolve_step_index, resolve_tool_path, save_conv_state, AgyEvent, FileLock, MAX_TRACKED_READS,
+    resolve_step_index, resolve_tool_path, save_conv_state, unix_secs, AgyEvent, FileLock,
+    MAX_TRACKED_READS,
 };
 use crate::pre_tool_use::resolve_python;
 use serde_json::{json, Map, Value};
@@ -74,13 +75,14 @@ fn mtime_ns(meta: &fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-/// Scan up to 800 lines from `start_line..=req_end` and return `(eff_end, max_line_bytes)`.
-fn inspect_slice_metrics(path: &Path, start_line: i64, req_end: Option<i64>) -> (i64, usize) {
+/// Scan up to 800 lines from `start_line..=req_end` and return `(eff_end, max_line_bytes, slice_bytes)`.
+fn inspect_slice_metrics(path: &Path, start_line: i64, req_end: Option<i64>) -> (i64, usize, usize) {
     let hard_end = req_end.unwrap_or(start_line + 799);
     let mut eff_end = start_line - 1;
     let mut max_line_bytes: usize = 0;
+    let mut slice_bytes: usize = 0;
     let Ok(file) = File::open(path) else {
-        return (start_line, 0);
+        return (start_line, 0, 0);
     };
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut buf: Vec<u8> = Vec::new();
@@ -98,6 +100,7 @@ fn inspect_slice_metrics(path: &Path, start_line: i64, req_end: Option<i64>) -> 
             continue;
         }
         eff_end = idx;
+        slice_bytes += n;
         if n > max_line_bytes {
             max_line_bytes = n;
         }
@@ -105,7 +108,27 @@ fn inspect_slice_metrics(path: &Path, start_line: i64, req_end: Option<i64>) -> 
             break;
         }
     }
-    (eff_end.max(start_line), max_line_bytes)
+    (eff_end.max(start_line), max_line_bytes, slice_bytes)
+}
+
+/// Return true when a recent skeleton denial for `norm_path` matches `mtime_ns` within `window_s`.
+fn is_recent_skeleton_followup(
+    seen: &Map<String, Value>,
+    norm_path: &str,
+    file_mtime_ns: i64,
+    now_secs: i64,
+    window_s: i64,
+) -> bool {
+    let skel_key = format!("skel:{}", norm_path);
+    seen.get(&skel_key)
+        .and_then(|v| v.as_object())
+        .is_some_and(|sk| {
+            sk.get("mtime_ns").and_then(|x| x.as_i64()) == Some(file_mtime_ns)
+                && sk
+                    .get("ts")
+                    .and_then(|x| x.as_f64())
+                    .is_some_and(|ts| (0..=window_s).contains(&(now_secs - ts as i64)))
+        })
 }
 
 /// Find an exact, strictly-containing, or contiguous-union recent read covering `[start, end]`.
@@ -293,7 +316,7 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
 
     let single_line_limit = env_int("TRIMTOK_AGY_SINGLE_LINE_BYTES", 20_480, 2048) as usize;
     let min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 32_768, 1024);
-    let (eff_end, max_line_bytes) = inspect_slice_metrics(&path, start_line, end_opt);
+    let (eff_end, max_line_bytes, slice_bytes) = inspect_slice_metrics(&path, start_line, end_opt);
 
     // 2. Giant single-line spill guard (>20 KB) requires CCR in Python.
     if max_line_bytes > single_line_limit {
@@ -323,6 +346,8 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
     let dedupe_enabled = env_bool("TRIMTOK_AGY_DEDUPE", true);
     let file_name = py_basename(&resolved);
     let mut dup_reason: Option<String> = None;
+    let mut followup_bytes: Option<i64> = None;
+    let now_s = unix_secs();
 
     {
         let _lock = FileLock::acquire(&lock_path);
@@ -383,6 +408,9 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
                 }
             }
             if dup_reason.is_none() && is_bounded {
+                if is_recent_skeleton_followup(&seen, &norm_path, file_mtime_ns, now_s, 300) {
+                    followup_bytes = Some(slice_bytes as i64);
+                }
                 seen.insert(
                     read_key,
                     json!({"mtime_ns": file_mtime_ns, "step": step_idx, "warned": false}),
@@ -419,12 +447,43 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
         });
         return json!({"decision": "deny", "reason": reason});
     }
+    if let Some(bytes) = followup_bytes {
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        let shape = if CODE_EXTS.contains(&ext.as_str()) {
+            "code"
+        } else {
+            "structured"
+        };
+        log_agy_event(&AgyEvent {
+            hook: "retrieve_out",
+            cmd: "read_file_followup",
+            gate: "followup",
+            before: bytes,
+            after: bytes,
+            ms,
+            kind: Some("skeleton_followup"),
+            shape,
+            reason: None,
+        });
+    }
     allow
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_skeleton_followup_window() {
+        let mut seen = Map::new();
+        seen.insert(
+            "skel:a.py".to_string(),
+            json!({"mtime_ns": 9, "step": 1, "ts": 1000.0}),
+        );
+        assert!(is_recent_skeleton_followup(&seen, "a.py", 9, 1200, 300));
+        assert!(!is_recent_skeleton_followup(&seen, "a.py", 9, 1400, 300));
+        assert!(!is_recent_skeleton_followup(&seen, "a.py", 10, 1100, 300));
+    }
 
     #[test]
     fn detects_contiguous_union_cover() {

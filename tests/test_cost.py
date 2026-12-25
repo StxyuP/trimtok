@@ -78,6 +78,55 @@ class CostTest(unittest.TestCase):
         self.assertIn("NOT IN NET", out)
         self.assertIn("CPU", out)
 
+    def test_exec_is_not_double_counted_and_output_is_charged(self) -> None:
+        _write(self.usage, [
+            {"ts": 1_800_000_100, "hook": "tool", "surface": "agy-hook", "gate": "ok",
+             "before": 35_000, "after": 600, "saved": 34_400, "ms": 50.0},
+            {"ts": 1_800_000_110, "hook": "tool", "surface": "agy-hook", "cmd": "ccr_exec",
+             "kind": "exec", "gate": "ok", "before": 35_000, "after": 200, "saved": 34_800, "ms": 90.0},
+        ])
+        r = net_report(self.usage, db_path=None, cpt=4.0)
+        self.assertEqual(r["folds"], 1)
+        self.assertEqual(r["saved_chars"], 34_400)
+        self.assertEqual(r["exec_calls"], 1)
+        self.assertEqual(r["exec_out_chars"], 200)
+        self.assertEqual(r["all_before_chars"], 35_000)
+        self.assertAlmostEqual(r["net_tok"], (34_400 - 200) / 4.0)
+
+    def test_agy_followup_and_override_repeat_are_charged(self) -> None:
+        _write(self.usage, [
+            {"ts": 1_800_000_100, "hook": "tool", "surface": "agy-hook", "gate": "ok",
+             "before": 40_000, "after": 800, "saved": 39_200, "ms": 40.0},
+            {"ts": 1_800_000_110, "hook": "retrieve_out", "surface": "agy-hook",
+             "cmd": "read_file_followup", "kind": "skeleton_followup", "gate": "followup",
+             "before": 8_000, "after": 8_000, "saved": 0, "ms": 2.0},
+            {"ts": 1_800_000_120, "hook": "tool", "surface": "agy-hook",
+             "cmd": "read_file", "gate": "override_repeat",
+             "before": 10_000, "after": 10_000, "saved": 0, "ms": 1.0},
+        ])
+        r = net_report(self.usage, db_path=None, cpt=4.0)
+        self.assertEqual(r["followup_calls"], 1)
+        self.assertEqual(r["followup_chars"], 8_000)
+        self.assertEqual(r["override_calls"], 1)
+        self.assertEqual(r["override_chars"], 10_000)
+        self.assertEqual(r["all_before_chars"], 40_000)
+        self.assertAlmostEqual(r["net_tok"], (39_200 - 8_000 - 10_000) / 4.0)
+
+    def test_net_reduction_and_multiplier_use_all_before_denominator(self) -> None:
+        _write(self.usage, [
+            {"ts": 1_800_000_100, "hook": "tool", "surface": "hermes", "gate": "ok",
+             "before": 50_000, "after": 25_000, "saved": 25_000, "ms": 10.0},
+            {"ts": 1_800_000_105, "hook": "terminal", "surface": "hermes", "gate": "passthrough_small",
+             "before": 50_000, "after": 50_000, "saved": 0, "ms": 1.0},
+        ])
+        r = net_report(self.usage, db_path=None, cpt=4.0)
+        self.assertAlmostEqual(r["net_reduction_pct"], 25.0)
+        self.assertAlmostEqual(r["multiplier_low"], 1.0 / (1.0 - 0.60 * 0.25))
+        self.assertAlmostEqual(r["multiplier_high"], 1.0 / (1.0 - 0.87 * 0.25))
+        out = render(r)
+        self.assertIn("REAL HEADROOM", out)
+        self.assertIn("BY SURFACE", out)
+
 
 if __name__ == "__main__":
     unittest.main()
