@@ -51,7 +51,7 @@ const WRAP_PATTERN: &str = r"(?ix)(\b(pytest|unittest|tox|nox|npm|npx|pnpm|yarn|
 
 // SKIP_RE with the `git\s+commit(?![^\n]*-m)` alternative replaced by the
 // never-matching `\b\B`; the git-commit case is checked separately.
-const SKIP_PATTERN_BASE: &str = r"(?ix)(trimtok|agy_run_compressed|\bserve\b|--watch\b|\bwatch\b|tail\s+-f|get-content[^|]*-wait|-wait\b|start-process|read-host|\bpause\b|docker\s+run|\bssh\b|\bscp\b|start-job|\bnpm\s+(run\s+)?(start|dev)\b|npm\s+init\b|npm\s+login\b|\b\B|git\s+rebase\s+-i|git\s+add\s+-p|git\s+push\s+--force-with-lease\s*$|python3?[^\n]*\s-i\b|(?:^|[;&|]\s*)(?:python|python3|py)\s*$|\b(python|python3|py|node|npm|pnpm|git|cargo|go|dotnet)\s+(--version|-v|-V)\s*$|while\s*\(|for\s*\(\s*;\s*;\s*\))";
+const SKIP_PATTERN_BASE: &str = r"(?ix)((?:^|[;&|]\s*)(?:&\s*)?[\x22']?(?:[^\x22'\s]*[\\/])?trimtok(?:\.exe)?[\x22']?(?:\s|$)|(?:^|[;&|]\s*)(?:python3?|py)\s+-m\s+trimtok\b|agy_run_compressed(?:\.py)?(?:\s|[\x22']|$)|\bserve\b|--watch\b|\bwatch\b|tail\s+-f|get-content[^|]*-wait|-wait\b|start-process|read-host|\bpause\b|docker\s+run|\bssh\b|\bscp\b|start-job|\bnpm\s+(run\s+)?(start|dev)\b|npm\s+init\b|npm\s+login\b|\b\B|git\s+rebase\s+-i|git\s+add\s+-p|git\s+push\s+--force-with-lease\s*$|python3?[^\n]*\s-i\b|(?:^|[;&|]\s*)(?:python|python3|py)\s*$|\b(python|python3|py|node|npm|pnpm|git|cargo|go|dotnet)\s+(--version|-v|-V)\s*$|while\s*\(|for\s*\(\s*;\s*;\s*\))";
 
 fn wrap_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();

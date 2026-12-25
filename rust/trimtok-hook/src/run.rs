@@ -17,8 +17,9 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-const DEFAULT_MIN_CHARS: i64 = 4096;
+const DEFAULT_MIN_CHARS: i64 = 8192;
 const DEFAULT_MAX_BYTES: i64 = 8800;
+const DEFAULT_COMPRESS_TIMEOUT_MS: i64 = 1500;
 
 const PRELUDE_CMDS: &[&str] = &[
     "cd",
@@ -339,12 +340,19 @@ fn write_stdout_line(text: &str) {
     let _ = out.flush();
 }
 
-/// Delegate oversized already-captured output to `agy_run_compressed.py --compress-stdin`.
+/// Delegate oversized already-captured output to `agy_run_compressed.py --compress-stdin`
+/// with a hard fail-open deadline so stalled Python imports never block the tool call.
 fn delegate_compress_stdin(
     script: &Path,
     exit_code: i32,
     raw_combined: &str,
 ) -> Option<String> {
+    use std::io::Read;
+    use std::thread;
+    use std::time::Duration;
+
+    let timeout_ms = env_int("TRIMTOK_AGY_COMPRESS_TIMEOUT_MS", DEFAULT_COMPRESS_TIMEOUT_MS, 50) as u64;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let python = resolve_python();
     let runner = resolve_runner();
     let mut child = Command::new(python)
@@ -357,14 +365,47 @@ fn delegate_compress_stdin(
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(raw_combined.as_bytes());
+    let stdin_writer = child.stdin.take().map(|mut stdin| {
+        let buf = raw_combined.as_bytes().to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&buf);
+        })
+    });
+    let stdout_reader = child.stdout.take().map(|mut stdout| {
+        thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = stdout.read_to_end(&mut out);
+            out
+        })
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if let Some(h) = stdin_writer {
+        let _ = h.join();
     }
-    let out = child.wait_with_output().ok()?;
-    if !out.status.success() {
+    let out_bytes = stdout_reader
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    if !status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    Some(String::from_utf8_lossy(&out_bytes).into_owned())
 }
 
 /// Remove ephemeral `cmd_*.ps1`/`.sh` scripts written by `pre-tool-use`.

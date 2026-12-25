@@ -35,7 +35,7 @@ from agy_common import (  # noqa: E402
     resolve_ccr_dir,
 )
 
-MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "4096") or 4096)
+MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "8192") or 8192)
 MAX_INLINE_BYTES = int(os.environ.get("TRIMTOK_AGY_MAX_BYTES", "8800") or 8800)
 # ~600 KB transcript or ~160k tokens maps to high context pressure.
 PRESSURE_FULL_BYTES = int(os.environ.get("TRIMTOK_AGY_PRESSURE_BYTES", "600000") or 600000)

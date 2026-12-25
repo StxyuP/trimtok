@@ -67,7 +67,9 @@ WRAP_RE = re.compile(
 
 SKIP_RE = re.compile(
     r"(?ix)("
-    r"trimtok|agy_run_compressed|"
+    r"(?:^|[;&|]\s*)(?:&\s*)?[\"']?(?:[^\"'\s]*[\\/])?trimtok(?:\.exe)?[\"']?(?:\s|$)|"
+    r"(?:^|[;&|]\s*)(?:python3?|py)\s+-m\s+trimtok\b|"
+    r"agy_run_compressed(?:\.py)?(?:\s|[\"']|$)|"
     r"\bserve\b|--watch\b|\bwatch\b|tail\s+-f|get-content[^|]*-wait|-wait\b|"
     r"start-process|read-host|\bpause\b|docker\s+run|\bssh\b|\bscp\b|start-job|"
     r"\bnpm\s+(run\s+)?(start|dev)\b|npm\s+init\b|npm\s+login\b|"
