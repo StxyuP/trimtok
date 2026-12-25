@@ -438,7 +438,18 @@ def _check_agy_plugin_health(version: str) -> dict[str, Any] | None:
                         hook_list = entry.get("hooks") if isinstance(entry, dict) and isinstance(entry.get("hooks"), list) else [entry]
                         for hk in hook_list:
                             cmd = str(hk.get("command") or "") if isinstance(hk, dict) else ""
-                            for tok in cmd.split():
+                            tokens = cmd.split()
+                            if tokens:
+                                lead = tokens[0]
+                                if os.name == "nt" and "/" in lead and not lead.startswith(('"', "'")):
+                                    warnings.append(f"forward-slash hook command {lead} fails on Windows cmd /c ({event})")
+                                norm_lead = lead.strip('"\'')
+                                if norm_lead.startswith(("bin/", "bin\\")):
+                                    cand = plugin_dir / norm_lead
+                                    cand_exe = cand.with_suffix(".exe") if os.name == "nt" and not cand.suffix else cand
+                                    if not cand.is_file() and not cand_exe.is_file():
+                                        warnings.append(f"missing {norm_lead} ({event})")
+                            for tok in tokens:
                                 if tok.endswith(".py") and not (plugin_dir / tok).is_file():
                                     warnings.append(f"missing {tok} ({event})")
         except Exception as exc:
