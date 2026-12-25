@@ -530,6 +530,28 @@ fn fold_min_lines(level: &str) -> i64 {
     trimtok_core::fold_min_lines_impl(level)
 }
 
+/// Port of toon_codec._split_cells.
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn split_toon_cells(line: &str) -> PyResult<Vec<String>> {
+    trimtok_core::split_cells_impl(line).map_err(tt_err_to_pyerr)
+}
+
+/// Batch port of toon_codec._split_cells.
+#[pyfunction]
+#[pyo3(signature = (lines))]
+fn split_toon_cells_batch(lines: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<String>>> {
+    let lines = py_lines(lines)?;
+    trimtok_core::split_cells_batch_impl(&lines).map_err(tt_err_to_pyerr)
+}
+
+/// Port of toon_codec._encode_cell for string values.
+#[pyfunction]
+#[pyo3(signature = (value, prefix = ""))]
+fn encode_toon_str_cell(value: &str, prefix: &str) -> String {
+    trimtok_core::encode_str_cell_impl(value, prefix)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -563,5 +585,8 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(level_for_pressure, m)?)?;
     m.add_function(wrap_pyfunction!(budget_for, m)?)?;
     m.add_function(wrap_pyfunction!(fold_min_lines, m)?)?;
+    m.add_function(wrap_pyfunction!(split_toon_cells, m)?)?;
+    m.add_function(wrap_pyfunction!(split_toon_cells_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_toon_str_cell, m)?)?;
     Ok(())
 }

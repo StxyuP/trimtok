@@ -29,8 +29,10 @@ import re
 from typing import Any
 
 try:
+    from . import trimtok_fast as _FAST
     from .signals import estimate_bpe_gain, fast_json_loads
 except ImportError:
+    import trimtok_fast as _FAST  # type: ignore
     from signals import estimate_bpe_gain, fast_json_loads
 
 MIN_ROWS = 3
@@ -61,24 +63,7 @@ def _encode_cell(v: Any, prefix: str, cache: dict | None = None) -> str | None:
             hit = cache.get(v)
             if hit is not None:
                 return hit
-        r = v
-        substituted = False
-        if prefix and v.startswith(prefix):
-            r = _ALIAS + v[len(prefix):]
-            substituted = True
-        if (
-            not r
-            or len(r) > _MAX_RAW_CELL
-            or _BAD_RE.search(r)
-            or (len(r) in (4, 5) and r in ("null", "true", "false"))
-            or (r[0] in "-.0123456789" and _NUM_RE.match(r))
-            or (not substituted and r[0] == "~")
-            or (r[0] in "[{")
-            or (r[0] == "=")
-        ):
-            out = json.dumps(v, ensure_ascii=False)
-        else:
-            out = r
+        out = _FAST.encode_toon_str_cell(v, prefix or "")
         if cache is not None:
             cache[v] = out
         return out
@@ -133,41 +118,8 @@ def _decode_cell(t: str, prefix: str | None) -> Any:
 
 
 def _split_cells(line: str) -> list[str]:
-    """Split a row on '|' outside quoted cells (backslash escapes honored)."""
-    cells: list[str] = []
-    buf: list[str] = []
-    in_q = False
-    esc = False
-    i = 0
-    n = len(line)
-    while i < n:
-        c = line[i]
-        if in_q:
-            buf.append(c)
-            if esc:
-                esc = False
-            elif c == "\\":
-                esc = True
-            elif c == '"':
-                in_q = False
-            i += 1
-            continue
-        if c == '"':
-            in_q = True
-            buf.append(c)
-            i += 1
-            continue
-        if c == "|":
-            cells.append("".join(buf))
-            buf = []
-            i += 1
-            continue
-        buf.append(c)
-        i += 1
-    if in_q:
-        raise ValueError("unterminated quoted cell")
-    cells.append("".join(buf))
-    return cells
+    """Split a TOON row on '|' outside quoted cells via Rust `trimtok_fast`."""
+    return _FAST.split_toon_cells(line)
 
 
 def _common_prefix(records: list[dict], fields: list[str] | None = None) -> str:

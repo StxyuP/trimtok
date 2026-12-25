@@ -5,6 +5,7 @@ pub mod guard;
 pub mod kv_lock;
 pub mod policy;
 pub mod prerewrite;
+pub mod toon;
 pub use error::TtError;
 pub use filters::try_command_filter_impl;
 pub use guard::{find_first_stub_marker_impl, find_stub_markers_impl, StubHit};
@@ -14,6 +15,7 @@ pub use policy::{
     model_family_of_impl, toon_allowed_for_impl, PolicyDecision,
 };
 pub use prerewrite::rewrite_argv_impl;
+pub use toon::{encode_str_cell_impl, split_cells_batch_impl, split_cells_impl};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
