@@ -9,124 +9,130 @@ original back"**. That is the axis this comparison is built on.
 
 ## The comparison table
 
-Star counts read from the GitHub API on 2026-11-15. Saving figures are each
-project's own published claim, quoted as they state it — see
-[Why these numbers are not comparable](#why-these-numbers-are-not-comparable)
+Saving figures are each project's own published claim, quoted as they state it —
+see [Why these numbers are not comparable](#why-these-numbers-are-not-comparable)
 before using them to rank anything.
 
-| Project | Stars | Layer it works on | Reversible | Model in the hot path | Claimed saving (as published) |
-| --- | --: | --- | --- | --- | --- |
-| **trimtok** (`v5.9.8`) | 3 | In-process hooks + Hermes ContextEngine + CLI: terminal, tool results, `read_file`, `grep`, `web_search`/web intake | **Yes** — SQLite WAL + Zstd store (16 KB-capped FTS5), `#ref` retrieval & `trimtok_exec`, cross-process | **No** — deterministic rules only (200 ms guard) | 74.98% chars on a 32-payload corpus (reproducible, audited); see [telemetry](#what-trimtok-actually-measures) |
-| [LLMLingua](https://github.com/microsoft/LLMLingua) | 6,823 | Prompt text, as a library | No (drops tokens; GPT-4 recovery is prompted, not guaranteed) | **Yes** — GPT-2-small / phi-2 classifier | "up to 20x compression" |
-| [claw-compactor](https://github.com/open-compress/claw-compactor) | 2,005 | 14-stage fusion pipeline over general text | Yes (reversible) | No | not stated as a single figure |
-| [leanctx](https://github.com/jia-gao/leanctx) | 322 | Prompt text, drop-in library for production apps | Partial | No | "40-60%" |
-| [squeez](https://github.com/claudioemmanuel/squeez) | 232 | Hooks for 7 AI CLI hosts (Claude Code, Copilot CLI, OpenCode, Gemini, …) | Partial | No | 90.7% per command (third-party measurement, not the project's own) |
-| [token-crunch](https://github.com/micaelmalta/token-crunch) | 2 | Three Claude Code hooks, session store file | Partial (dedup by reference) | No | 84.4% on its own benchmark |
-| [glyphdown](https://github.com/MikkoParkkola/glyphdown) | 2 | Claude Code plugin: tool results, dedup, system-prompt dialect | Yes, by meaning (`expand(compress(x)) == x`) | No | −31.7% on a 52-fixture corpus, −71.1% on large Bash dumps |
-| [cctx](https://github.com/anil7948/cctx) | — | MCP server + Stop hook, codebase index, turn summaries | No | **Yes** — local Ollama model | 70-90% on long sessions |
-
-Other tools you will meet in this space solve a different problem and are not
-competitors: `rtk` and similar CLIs truncate command output before the agent sees
-it (one-way), `tokless` wires other people's tools together, and
-`markitdown` converts documents into clean Markdown so less noise enters context
-in the first place.
+| Project | Layer it works on | Reversible | Model in the hot path | Compute over vault | Claimed saving (as published) |
+| --- | --- | --- | --- | --- | --- |
+| **trimtok** (`v5.15.0`) | Rust core (`trimtok-core` / `trimtok-hook`) + Antigravity & Hermes hooks + CLI + stdio MCP | **Yes** — SQLite WAL + Zstd (`~/.trimtok`, 16 KB-capped FTS5), `#ref` recall | **No** — deterministic rules (200 ms guard) | **Yes** (`ccr_exec` / `python -m trimtok exec`) | 72.53% proven chars on 32-payload corpus (0 unproven chars); see [telemetry](#what-trimtok-actually-measures) |
+| [RTK](https://github.com/rtk-ai/rtk) | Single Rust binary CLI proxy for shell commands | **No** (one-way filter) | **No** | No | 60–90% on common dev commands |
+| [Headroom](https://www.headroomlabs.ai/) | Local HTTP API proxy, wrapper, SDK, or MCP | Partial (via MCP retrieve) | Mixed | No | Up to ~77% input tokens on wrapped traces |
+| [Context-Mode](https://github.com/mksglu/context-mode) | Local sandbox execution + SQLite FTS5 session index plugin | **Yes** (session SQLite index) | **No** | Sandboxed exec | Up to 99% fewer raw bytes in context |
+| **Caveman** | Output-terseness prompt skill + input reducers | **No** | **No** | No | ~65% output tokens (prompt-level) |
+| [LLMLingua](https://github.com/microsoft/LLMLingua) | Prompt text, as a library | **No** (drops tokens; recovery not guaranteed) | **Yes** — small LM classifier (GPT-2 / phi-2) | No | "up to 20x compression" |
 
 ## Why these numbers are not comparable
 
 A percentage only means something together with the population it was measured on
 and the unit it was measured in. In this space they rarely match:
 
-- **Population.** trimtok's 74.98% is a fixed 32-payload corpus of test output,
-  source files, JSON, logs and web pages. token-crunch's 84.4% is its own
-  synthetic scenario list. squeez's 90.7% is per-command. glyphdown's −31.7% is
-  52 real session fixtures. Averaging a per-command figure with a corpus figure
-  produces a number that describes nothing.
+- **Population.** trimtok's 72.53% is a fixed 32-payload corpus of test output,
+  source files, JSON, logs, and web pages. Shell-only proxies measure only the
+  commands they intercept and miss native `read_file` / search tool traffic.
+  Averaging a per-command figure with a full-session or corpus figure produces a
+  number that describes nothing.
 - **Unit.** Characters are not tokens. Every model tokenizes differently, so a
   character reduction is a general property while a token percentage is
   model-specific. trimtok reports characters from telemetry for exactly this
-  reason, and its corpus audit reports both.
-- **Denominator.** A tool that only fires on large payloads can post a huge
-  percentage while saving little total volume. trimtok's own telemetry shows the
-  reverse case too: its largest single bucket is a deliberate 0% passthrough.
+  reason, and reports net tokens separately via `python -m trimtok cost`.
+- **Denominator & follow-up turns.** A one-way filter that drops a line the
+  model needed can trigger extra re-reads or follow-up turns, making the total
+  session bill higher even while the per-command diff looks impressive.
+  trimtok's largest single telemetry bucket is a deliberate 0% passthrough
+  (targeted slices, secrets, and instruction playbooks).
 
 ## Where trimtok is the same as the field
 
 - Hooks on tool output, ANSI/JSON noise removal, and dedup of repeated reads are
   table stakes here. So are fail-open behaviour and a header telling the model
   what happened.
-- Every serious tool in this list keeps error output intact. If a tool claims
-  otherwise, treat that as a bug report.
+- Every serious tool in this space keeps error output intact. If a tool drops
+  active failures, treat that as a bug report.
 
 ## Where trimtok differs
 
 1. **Retrieval and compute-over-vault are the product, not an afterthought.**
-   Every transform writes the original to a durable SQLite WAL + Zstd store
-   (with a 16 KB-capped FTS5 BM25 index per chunk) and ships a `#ref` marker;
-   `trimtok_retrieve` returns exact slices (`errors`, `diff`, `tail`, `--grep`,
-   `--intent`) and `trimtok_exec` runs Python over `$TRIMTOK_PAYLOAD` without
-   re-inflating the prompt — across turns, across processes, after a crash.
-2. **No model in the hot path, strictly bounded latency.** Compression is
-   deterministic rules: the same payload always produces the same bytes. A
-   monotonic 200 ms guard runs inside regex/AST loops, files over 512 KB jump
-   straight to a bounded head+tail pointer (`file_large_pointer`), and wide
-   lines (`>= 500` chars) / `grep` / `web_search` have dedicated lossless-backed
-   lanes. Cold `skill_view` strips empty boilerplate only so SOP rules stay 100%
-   intact.
-3. **It publishes an honesty audit.** `eval/audit_honesty.py` recomputes what the
-   pipeline claims against what it can prove from the stored originals, and
-   reports the gap. The project's own telemetry reports *delivered* savings, not
-   attempted ones, including the gates that saved nothing.
-4. **Per-version telemetry cohorts & native Hermes ContextEngine.** Savings are
-   reported per release (including `trimtok_exec` counts in `trimtok gain`), and
-   `context.engine: trimtok` replaces lossy LLM history summarization with
-   deterministic CCR stashing plus an 80-char `Preview:` hint per stashed result.
+   Every transform writes the lossless original to a durable SQLite WAL + Zstd
+   store (`~/.trimtok/trimtok_ccr_v2.sqlite3`, with a 16 KB-capped FTS5 BM25
+   index) before shipping a `#ref`. `python -m trimtok retrieve` returns exact
+   slices (`errors`, `diff`, `tail`, `--grep`) and `ccr_exec` / `python -m trimtok exec`
+   runs Python over `$TRIMTOK_PAYLOAD` without re-inflating the prompt — across
+   turns, across processes, after a crash.
+2. **Intercepts `read_file` as well as shell output, with zero LLM in the hot path.**
+   Large whole-file reads (`>= 32 KB` / `800L` in `read-gate`) fold to
+   line-anchored AST skeletons instead of bypassing the compressor. Compression
+   uses deterministic Rust (`trimtok-core` / `trimtok-hook`) + Python orchestration
+   under a monotonic 200 ms guard (and a 1.5 s fail-open cap in `trimtok-hook`).
+   Credentials and instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`,
+   `GEMINI.md`) pass through byte-exact.
+3. **Honesty audit and net-cost accounting.** `eval/audit_honesty.py` recomputes
+   what the pipeline claims against what it can prove from the stored originals,
+   and `python -m trimtok cost` subtracts tool schema overhead and retrieval
+   bytes from gross savings while tracking `rerun_after_fold` loops.
+4. **Native Antigravity & Hermes surfaces.** Ships a native Rust hook binary
+   (`agy-plugin/bin/trimtok-hook`) plus zero-dep stdio MCP (`batch_search`,
+   `ccr_exec`) for Antigravity, and a native plugin + deterministic
+   `context.engine: "trimtok"` for Hermes Agent.
 
 ## Where trimtok is weaker — say it plainly
 
-- **Prose compression.** A learned compressor (LLMLingua and friends) will beat
+- **Prose compression.** Learned compressors (LLMLingua and friends) beat
   deterministic rules on dense natural-language text. trimtok deliberately does
   not drop semantic content it cannot prove is redundant.
-- **Distribution.** Three stars and no native binary. `glyphdown` ships a compiled
-  hot path; `squeez` ships via npm to seven hosts. trimtok is Python and needs a
-  working interpreter.
-- **Host coverage.** It integrates through native hooks (Hermes, Antigravity)
-  and the CLI everywhere else; hosts with neither need a wrapper that does
-  not exist yet.
-- **Prompt-cache-aware system-prompt rewriting** (glyphdown's dialect) is not
-  implemented. trimtok compresses tool results and file reads, not your
-  instruction prose.
+- **No large-scale paired A/B agent-bill benchmark yet.** Current suites prove
+  payload honesty (`72.53%`, `0` unproven chars), bug-locate accuracy (`8/8`),
+  decision equivalence (`9/9`), and per-session net accounting (`trimtok cost`),
+  but have not yet been run as a paired on/off total-bill benchmark over an
+  external coding-agent task suite.
+- **Runtime & host coverage.** Native hooks cover Antigravity and Hermes; other
+  agents use CLI/shell wrappers (`python -m trimtok`). Prebuilt `abi3` binaries
+  ship via GitHub Releases (`python scripts/install.py`), but trimtok still
+  requires Python 3.10+ alongside the Rust binaries rather than a single
+  standalone executable like RTK.
+- **Wrapped shell latency & streaming on Windows.** Command wrapping buffers
+  until completion (long-running/streaming commands are skipped by default) and
+  nested PowerShell adds ~0.5–1 s per wrapped command.
+- **System-prompt prose rewriting.** `trimtok kv-lock` stabilizes dynamic prompt
+  prefixes for KV-cache hits, but trimtok does not rewrite your instruction
+  prose into a compressed dialect.
 
 ## What trimtok actually measures
 
-Two different populations, never combined:
+Synthetic evals and production telemetry are never mixed:
 
-| Source | What it is | Number |
+| Source | What it is | Verified Result |
 | --- | --- | --- |
-| `eval/` corpus (`v5.9.9`) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** char reduction (`823,487` chars), **0** unproven chars |
-| `eval/fix_accuracy.py` (`v5.9.9`) | Bug-locate accuracy after folding (no LLM) | **8/8 (100%)** LOCATE, **53.9%** token reduction (`59,609 → 27,463`) |
-| `eval/decision_eval.py` (`v5.9.9`) | Critical action tokens retained | **9/9 (100%)** tokens retained, **91.2%** mean reduction |
-| `usage.jsonl` (5.9.8 cohort, 2026-12-01) | Real hook traffic, chars delivered | **19.4%** on 4,008 events |
-| `usage.jsonl` (5.9.4 cohort, 2026-11-15) | Historical, same method | 33.2% on 414 events |
+| `eval/audit_honesty.py` (`v5.15.0`, 2026-12-25) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** proven char reduction (`823,487` chars), **0** unproven chars |
+| `eval/eval_real.py` (`v5.15.0`, 2026-12-25) | Live 200 ms latency guard over corpus | **72.53%** reduction, `0 / 32` guard trips, `5` policy files verbatim at 0% |
+| `eval/decision_eval.py` (`v5.15.0`, 2026-12-25) | Critical action tokens retained | **3 / 3** failure scenarios visible, **9 / 9** tokens retained (`91.2%` mean reduction) |
+| `rust/hook-parity/check.py` (`v5.15.0`, 2026-12-25) | Rust `trimtok-hook` vs Python hook scripts | **166 / 166 identical** across `59` scenarios |
+| `cargo test --manifest-path rust/Cargo.toml` (`v5.15.0`) | Rust workspace unit & contract tests | **26 passed, 0 failed** (`21` `trimtok-core`, `5` `trimtok-hook`) |
+| `usage.jsonl` (historical `5.9.8` cohort, 2026-12-01) | Real hook traffic, chars delivered | **19.4%** on 4,008 events |
+| `usage.jsonl` (historical `5.9.4` cohort, 2026-11-15) | Real hook traffic, same method | **33.2%** on 414 events |
 
 Production telemetry records characters, not model tokens, and a lane that
-reports 0% is usually a deliberate passthrough (a targeted line-range read or
-cold SOP skill view must stay verbatim) rather than a failure. Anyone quoting a
-single number for this tool across all versions is quoting an average over
-multiple releases.
+reports 0% is usually a deliberate passthrough (a targeted line-range read,
+secret file, or cold SOP skill view must stay verbatim) rather than a failure.
+Run `python -m trimtok cost --days 7` and `python -m trimtok gain --days 7` to
+measure net savings on your own workload.
 
 ## Reproduce it
 
 ```bash
-git clone https://github.com/StxyuP/trimtok && cd trimtok
-python -m pip install -r requirements-dev.txt   # runtime deps + pytest
-python -m unittest discover -s tests  # test_core + version_sync (unittest)
-python -m pytest tests/ -q                    # 280 total pytest cases
-python eval/eval_real.py                      # corpus run
-python eval/audit_honesty.py                  # claimed vs proven
-python eval/fix_accuracy.py                   # bug-locate accuracy
-python eval/decision_eval.py                  # decision-equivalence gate
-trimtok gain                                  # your own telemetry, if installed
+git clone https://github.com/StxyuP/trimtok.git trimtok && cd trimtok
+python scripts/install.py
+python -m pip install -r requirements-dev.txt
+python -m pytest tests/ -q
+cargo test --manifest-path rust/Cargo.toml
+python rust/hook-parity/check.py
+python eval/eval_real.py
+python eval/audit_honesty.py
+python eval/decision_eval.py
+python -m trimtok gain --days 7
+python -m trimtok cost --days 7
 ```
 
-To check a competitor's number the same way, ask for its corpus, its unit and its
-denominator. If a project cannot answer all three, its percentage is marketing.
+To check a competitor's number the same way, ask for its corpus, its unit, and
+its denominator. If a project cannot answer all three, its percentage is
+marketing.
