@@ -31,25 +31,26 @@ Coding agents burn most of their context window on passing test logs, repeated w
 ## Quick Start
 
 ```bash
-git clone https://github.com/StxyuP/trimtok.git trimtok && cd trimtok && python -m pip install -r requirements.txt && python -m trimtok doctor --json
+git clone https://github.com/StxyuP/trimtok.git trimtok && cd trimtok && python scripts/install.py
 ```
 
-Optional extras and platform builds:
+`scripts/install.py` installs Python runtime dependencies, downloads prebuilt `abi3` (Python 3.10+) `trimtok_fast` and `trimtok-hook` binaries from GitHub Releases for Windows x86_64, macOS (arm64/x86_64), and Linux x86_64 (falling back to a local Cargo build if needed), and installs `./agy-plugin` when `agy` is on `PATH`. Verify with `python -m trimtok doctor --json`.
+
+Optional extras and manual local builds:
 
 ```bash
 # Tree-sitter AST skeletons beyond Python (TS/JS, Rust, Go, Java, C/C++, Bash, YAML, TOML, JSON)
 python -m pip install tree-sitter tree-sitter-language-pack
 
-# Rust extension (`trimtok_fast`) is vendored for CPython 3.14 / Windows x86_64.
-# On other interpreters or OSes, build once (requires cargo):
-python scripts/build_fast.py
+# Build native binaries from source manually (requires cargo):
+python scripts/build_fast.py && python scripts/build_hook.py
 ```
 
 ### Host Integrations
 
 | Host | Surface | Setup |
 | :--- | :--- | :--- |
-| **Antigravity** | Native Rust hook (`bin/trimtok-hook`) + stdio MCP (`batch_search`, `ccr_exec`) | `agy plugin install ./agy-plugin` ([agy-plugin/README.md](agy-plugin/README.md)) |
+| **Antigravity** | Native Rust hook (`bin/trimtok-hook`) + stdio MCP (`batch_search`, `ccr_exec`) | `python scripts/install.py` or `agy plugin install ./agy-plugin` ([agy-plugin/README.md](agy-plugin/README.md)) |
 | **Hermes Agent** | Native plugin hooks + optional 3-layer deterministic `context.engine: "trimtok"` | Clone into `~/.hermes/plugins/trimtok`, then `hermes plugins enable trimtok` ([docs/INSTALL.md](docs/INSTALL.md)) |
 | **Claude Code, Cursor, Codex CLI, Gemini CLI, OpenCode, Cline, Windsurf, Copilot** | Universal CLI + shell wrappers (`compress`, `wrap`, `retrieve`, `exec`, `rewrite`) | Run `python -m trimtok` or alias commands via `rewrite` ([docs/INSTALL.md](docs/INSTALL.md)) |
 

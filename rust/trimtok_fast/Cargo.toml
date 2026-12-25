@@ -8,5 +8,5 @@ name = "trimtok_fast"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.30.1", features = ["extension-module"] }
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py310"] }
 trimtok-core = { path = "../trimtok-core" }

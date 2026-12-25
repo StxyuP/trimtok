@@ -54,4 +54,5 @@ tt-agy-hooks-*/
 # One shared target dir for every member (trimtok-core, trimtok_fast).
 /rust/target/
 # Vendored extension binary shipped for git-clone distribution (Rust-only, no fallback).
-!trimtok/trimtok_fast.cp314-win_amd64.pyd
+!trimtok/trimtok_fast.pyd
+!trimtok/trimtok_fast.abi3.so

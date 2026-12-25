@@ -3,7 +3,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "bin\\trimtok-hook pre-invocation",
+        "command": "bin/trimtok-hook pre-invocation",
         "timeout": 5
       }
     ],
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\trimtok-hook pre-tool-use",
+            "command": "bin/trimtok-hook pre-tool-use",
             "timeout": 15
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bin\\trimtok-hook read-gate",
+            "command": "bin/trimtok-hook read-gate",
             "timeout": 10
           }
         ]

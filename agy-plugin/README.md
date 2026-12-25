@@ -8,7 +8,7 @@ hooks instead of going through the CLI by hand.
 | Lever | Deterministic? | What happens |
 | --- | --- | --- |
 | `PreInvocation` context & cache guard (`bin/trimtok-hook pre-invocation`, port of `agy_pre_invocation.py`) | **yes** | Emits 0-model-token UI tips (`user_markdown`) at 100k/160k context, 4m–5m cache-TTL pre-warning, and >=5m cold-cache alerts; auto-rearms after `/compact` |
-| `PreToolUse` read gate (`agy_pre_read_gate.py`) | **yes** | Full-res Vision/media bypass; lockfile & giant single-line (>20 KB) CCR gates; contiguous-union & sub-slice read dedupe; whole-file Auto-Skeleton (code + Markdown/JSON/YAML/TOML) with CCR ref |
+| `PreToolUse` read gate (`bin/trimtok-hook read-gate`, port of `agy_pre_read_gate.py`) | **yes** | Full-res Vision/media bypass; lockfile & giant single-line (>20 KB) CCR gates; contiguous-union & sub-slice read dedupe; whole-file Auto-Skeleton (code + Markdown/JSON/YAML/TOML) with CCR ref |
 | `PreToolUse` router (`bin/trimtok-hook pre-tool-use`, port of `agy_pre_tool_use.py`) | **yes** | Cross-platform `run_command` compression wrapper (incl. `Get-ChildItem`/`gci`/`Select-String`/`sls`), ANSI/CR cleanup, hard `<=8.8 KB` UTF-8 inline cap with CCR ref, default `CI=1`; write-invalidation, `[tt:...]` stub write-back guard, and prefix-edit cache guard (>=80k); search dedupe; `read_board` default cap (`limit=25`); idempotent subagent budget rule |
 | `MCP batch_search` (`mcp_config.json` → `scripts/agy_batch_mcp.py`) | **yes** *(model-invoked)* | Runs up to 20 read-only queries (`text`, `regex`, `glob`, allowlisted `git`) concurrently with water-fill budgets, `<=8.8 KB` UTF-8 cap, and lossless Trimtok CCR `#ref` |
 | `skills/trimtok-compress` | model-driven | Teaches the agent to compress big files / tool results first and pull the raw text back from CCR only when needed |
@@ -19,6 +19,14 @@ is what the hook uses.
 
 ## Install
 
+Recommended (downloads prebuilt binaries for Windows x86_64, macOS arm64/x86_64, or Linux x86_64, installs Python deps, and registers the plugin):
+
+```bash
+python scripts/install.py
+```
+
+Manual plugin registration (if binaries are already present or built from source):
+
 ```bash
 agy plugin validate --strict ./agy-plugin
 agy plugin install ./agy-plugin
@@ -26,14 +34,14 @@ agy plugin list
 ```
 
 The compressor core is the `trimtok` package/CLI (`python -m trimtok` from a
-git clone; see `docs/INSTALL.md`); this plugin only adds the Antigravity
-lifecycle hooks below.
+git clone; see `docs/INSTALL.md`); this plugin adds the Antigravity lifecycle
+hooks below.
 
-Build the native hook binary before installing: `python scripts/build_hook.py`
-(needs Rust) copies it to `agy-plugin/bin/trimtok-hook.exe` on Windows
-(`bin/trimtok-hook` elsewhere); `hooks.json` runs `bin/trimtok-hook
-pre-invocation` and `bin/trimtok-hook pre-tool-use` with paths relative to the
-plugin directory, while the read gate stays on `python scripts/agy_pre_read_gate.py`.
+To build the native hook binary from source instead of using a prebuilt release,
+run `python scripts/build_hook.py` (needs Rust). It copies the binary to
+`agy-plugin/bin/trimtok-hook.exe` on Windows (`bin/trimtok-hook` elsewhere);
+`hooks.json` runs `bin/trimtok-hook pre-invocation`, `bin/trimtok-hook pre-tool-use`,
+and `bin/trimtok-hook read-gate` with paths relative to the plugin directory.
 
 ## Verify it is working
 
