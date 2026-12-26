@@ -201,7 +201,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
             reason: Some(&format!("idle_{}s_ctx_{}k", idle_secs as i64, k_tokens)),
         });
         return tip(format!(
-            "> [!TIP] **Trimtok Cache Guard:** Context is **~{}k tokens** (`{}`) and idle **~{}** (prompt cache likely expired — est. cold rebuild **~{}k uncached tok**). Running `/compact` keeps this thread while shrinking cold rebuild to **~{}k tok**.",
+            "> [!TIP] **Trimtok Cache Guard:** Context is **~{}k tokens** (`{}`) and idle **~{}** (prompt cache likely expired — est. cold rebuild **~{}k uncached tok**). Running `/compact` keeps this thread while shrinking cold rebuild to **~{}k tok**, or run `trimtok handoff --last --new-chat` to continue in a fresh chat.",
             k_tokens,
             model_label,
             format_duration(idle_secs),
@@ -249,7 +249,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                     ),
                     "metadata": {
                         "user_markdown": format!(
-                            "> [!WARNING] **Trimtok Context Guard:** Context reached **~{}k tokens** (`{}`){}. Run `/compact` to keep this chat lean.",
+                            "> [!WARNING] **Trimtok Context Guard:** Context reached **~{}k tokens** (`{}`){}. Run `/compact` to keep this chat lean, or `trimtok handoff --last --new-chat` to continue in a fresh chat.",
                             k_tokens, model_label, idle_note
                         )
                     },

@@ -179,7 +179,8 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                                 f"> [!TIP] **Trimtok Cache Guard:** Context is **~{k_tokens}k tokens** (`{model_label}`) "
                                 f"and idle **~{_format_duration(idle_secs)}** (prompt cache likely expired — "
                                 f"est. cold rebuild **~{k_tokens}k uncached tok**). "
-                                f"Running `/compact` keeps this thread while shrinking cold rebuild to **~{est_post_compact_k}k tok**."
+                                f"Running `/compact` keeps this thread while shrinking cold rebuild to **~{est_post_compact_k}k tok**, "
+                                "or run `trimtok handoff --last --new-chat` to continue in a fresh chat."
                             )
                         },
                     }
@@ -235,7 +236,8 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                     "metadata": {
                         "user_markdown": (
                             f"> [!WARNING] **Trimtok Context Guard:** Context reached **~{k_tokens}k tokens** "
-                            f"(`{model_label}`){idle_note}. Run `/compact` to keep this chat lean."
+                            f"(`{model_label}`){idle_note}. Run `/compact` to keep this chat lean, "
+                            "or `trimtok handoff --last --new-chat` to continue in a fresh chat."
                         )
                     },
                 }
