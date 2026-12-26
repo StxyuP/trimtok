@@ -1,88 +1,124 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 424" width="100%" height="100%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 470" width="100%" height="100%">
   <defs>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5" stroke-opacity="0.55"/>
-    </pattern>
-    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    <radialGradient id="bgGlow" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="#0d2b2e"/>
+      <stop offset="60%" stop-color="#060e14"/>
+      <stop offset="100%" stop-color="#04090d"/>
+    </radialGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#34d399"/>
     </marker>
   </defs>
 
-  <rect x="0.5" y="0.5" width="959" height="423" rx="12" fill="#020617" stroke="#1e293b" stroke-width="1"/>
-  <rect x="1" y="1" width="958" height="422" rx="11" fill="url(#grid)"/>
+  <!-- Canvas -->
+  <rect x="0.5" y="0.5" width="1039" height="469" rx="14" fill="url(#bgGlow)" stroke="#1a3240" stroke-width="1.2"/>
 
-  <text x="32" y="34" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="12" letter-spacing="0.5" fill="#94a3b8">trimtok · context compression pipeline</text>
-  <text x="928" y="34" text-anchor="end" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#64748b">universal CLI &amp; hooks · 100% offline · fail-open</text>
+  <!-- Header -->
+  <text x="32" y="34" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="#38bdf8">TRIMTOK v5.15 · ARCHITECTURE</text>
+  <text x="1008" y="34" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="10.5" fill="#64748b">in-process · 0 LLM in hot path · 0 open ports · fail-open</text>
 
-  <!-- flow connectors (drawn early, behind cards) -->
-  <line x1="277" y1="154" x2="296" y2="154" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#arr)"/>
-  <line x1="545" y1="154" x2="564" y2="154" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#arr)"/>
-  <line x1="480" y1="256" x2="480" y2="284" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4" marker-end="url(#arr)"/>
+  <!-- Connectors -->
+  <line x1="312" y1="154" x2="342" y2="154" stroke="#38bdf8" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="686" y1="154" x2="716" y2="154" stroke="#34d399" stroke-width="1.4" marker-end="url(#arrG)"/>
+  <line x1="514" y1="258" x2="514" y2="288" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <line x1="862" y1="258" x2="862" y2="288" stroke="#34d399" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrG)"/>
 
-  <!-- STAGE 1 · TERMINAL -->
+  <!-- COLUMN 1: HOST ADAPTERS -->
   <g>
-    <rect x="32" y="52" width="245" height="204" rx="8" fill="#0f172a"/>
-    <rect x="32" y="52" width="245" height="204" rx="8" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
-    <text x="50" y="82" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#22d3ee">STAGE 1 · TERMINAL</text>
-    <text x="50" y="110" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="14" font-weight="600" fill="#e2e8f0">Terminal Reductions</text>
-    <text x="50" y="140" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• traceback &amp; semantic diff prune</text>
-    <text x="50" y="160" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• ANSI strip + repeat / Drain fold</text>
-    <text x="50" y="180" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• fault rails · EN / TH / HTTP 5xx</text>
-    <text x="50" y="200" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• budgets + balanced head / tail</text>
-    <rect x="46" y="210" width="217" height="34" rx="6" fill="rgba(251,146,60,0.18)" stroke="#fb923c" stroke-width="1"/>
-    <text x="58" y="225" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#fdba74">2-stage fuzzy command delta</text>
-    <text x="58" y="238" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#fdba74">skeleton + fuzzy → still-failing</text>
+    <rect x="32" y="54" width="280" height="204" rx="10" fill="#081118" stroke="#1f3b4d" stroke-width="1.4"/>
+    <rect x="32" y="54" width="280" height="32" rx="10" fill="#0c1a24"/>
+    <rect x="32" y="76" width="280" height="10" fill="#0c1a24"/>
+    <text x="48" y="74" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#38bdf8">1 · THIN HOST ADAPTERS</text>
+
+    <text x="48" y="108" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11.5" font-weight="700" fill="#f1f5f9">Antigravity (rust/trimtok-hook)</text>
+    <text x="48" y="125" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• 32 KB / 800L read-gate · 8 KB wrap</text>
+    <text x="48" y="140" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• PreInvocation ctx &amp; 5m cache TTL</text>
+    <text x="48" y="155" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#fbbf24">• prefix_guard (ask at ≥80k ctx)</text>
+
+    <line x1="48" y1="168" x2="296" y2="168" stroke="#152a36" stroke-width="1"/>
+    <text x="48" y="187" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" font-weight="700" fill="#f1f5f9">Hermes Agent</text>
+    <text x="48" y="203" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• _plugin.py + optional context_engine</text>
+
+    <line x1="48" y1="216" x2="296" y2="216" stroke="#152a36" stroke-width="1"/>
+    <text x="48" y="234" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" font-weight="700" fill="#f1f5f9">Universal CLI · python -m trimtok</text>
+    <text x="48" y="249" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• compress · wrap · retrieve · handoff</text>
   </g>
 
-  <!-- STAGE 2 · TOOL RESULTS -->
+  <!-- COLUMN 2: UNIVERSAL CORE -->
   <g>
-    <rect x="300" y="52" width="245" height="204" rx="8" fill="#0f172a"/>
-    <rect x="300" y="52" width="245" height="204" rx="8" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
-    <text x="318" y="82" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#34d399">STAGE 2 · TOOL RESULTS</text>
-    <text x="318" y="110" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="14" font-weight="600" fill="#e2e8f0">Dedup &amp; Re-Encode</text>
-    <text x="318" y="140" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• fast JSON ingest + AST skeleton</text>
-    <text x="318" y="160" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• cross-turn fold + shingle dedup</text>
-    <text x="318" y="180" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• scoped search grouping</text>
-    <text x="318" y="200" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• HEAD_TAIL stubs + turn mask</text>
-    <rect x="314" y="210" width="217" height="34" rx="6" fill="rgba(6,78,59,0.35)" stroke="#34d399" stroke-width="1"/>
-    <text x="326" y="225" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#6ee7b7">TOON hierarchical tables</text>
-    <text x="326" y="238" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#6ee7b7">dot-unnest · inline cells · lossless</text>
+    <rect x="342" y="54" width="344" height="204" rx="10" fill="#081118" stroke="rgba(52,211,153,0.55)" stroke-width="1.5"/>
+    <rect x="342" y="54" width="344" height="32" rx="10" fill="#091f1b"/>
+    <rect x="342" y="76" width="344" height="10" fill="#091f1b"/>
+    <text x="358" y="74" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#34d399">2 · UNIVERSAL CORE (IN-PROCESS)</text>
+
+    <text x="358" y="108" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11.5" font-weight="700" fill="#f1f5f9">rust/trimtok-core + trimtok_fast (PyO3)</text>
+    <text x="358" y="126" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• fault / secret scan (head &amp; tail)</text>
+    <text x="358" y="142" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• diff, traceback, test &amp; search pruners</text>
+    <text x="358" y="158" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• repeat / template fold + sibling group</text>
+    <text x="358" y="174" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• line-anchored AST skeletons + TOON v2</text>
+
+    <rect x="358" y="188" width="312" height="54" rx="7" fill="#0c191e" stroke="#1b3a3e" stroke-width="1"/>
+    <text x="372" y="207" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" font-weight="700" fill="#fbbf24">SAFETY &amp; VERBATIM BYPASS</text>
+    <text x="372" y="222" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#cbd5e1">.env / keys / playbooks (SKILL.md, GEMINI.md,</text>
+    <text x="372" y="235" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#cbd5e1">AGENTS.md, CLAUDE.md) pass at 0% + stub guard</text>
   </g>
 
-  <!-- SAFETY RAIL · CCR -->
+  <!-- COLUMN 3: LOCAL VAULT & MCP -->
   <g>
-    <rect x="568" y="52" width="360" height="204" rx="8" fill="#0f172a"/>
-    <rect x="568" y="52" width="360" height="204" rx="8" fill="rgba(76,29,149,0.4)" stroke="#a78bfa" stroke-width="1.5"/>
-    <text x="586" y="82" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#a78bfa">SAFETY RAIL · CCR STORE</text>
-    <text x="586" y="110" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="14" font-weight="600" fill="#e2e8f0">Content-Addressed Store</text>
-    <text x="586" y="140" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• SHA-256 hash + short #ref aliases</text>
-    <text x="586" y="160" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• SQLite WAL + Zstandard (50 MB cap)</text>
-    <text x="586" y="180" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• section slicing: errors / diff / summary / tail</text>
-    <text x="586" y="200" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" fill="#94a3b8">• line pagination + safe regex grep</text>
-    <rect x="582" y="210" width="332" height="34" rx="6" fill="rgba(76,29,149,0.3)" stroke="#a78bfa" stroke-width="1"/>
-    <text x="594" y="231" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#c4b5fd">compute-on-read · every byte recoverable</text>
+    <rect x="716" y="54" width="292" height="204" rx="10" fill="#081118" stroke="#1e3c4c" stroke-width="1.4"/>
+    <rect x="716" y="54" width="292" height="32" rx="10" fill="#0d1b26"/>
+    <rect x="716" y="76" width="292" height="10" fill="#0d1b26"/>
+    <text x="732" y="74" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#38bdf8">3 · LOCAL VAULT (~/.trimtok)</text>
+
+    <text x="732" y="108" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11.5" font-weight="700" fill="#f1f5f9">trimtok_ccr_v2.sqlite3</text>
+    <text x="732" y="125" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• SQLite WAL + Zstandard (7d TTL)</text>
+    <text x="732" y="140" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• FTS5 BM25 index (16 KB cap)</text>
+    <text x="732" y="155" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• store-before-emit #ref guarantee</text>
+
+    <line x1="732" y1="168" x2="992" y2="168" stroke="#152a36" stroke-width="1"/>
+    <text x="732" y="187" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="11" font-weight="700" fill="#f1f5f9">usage.jsonl + stdio MCP</text>
+    <text x="732" y="204" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• batch_search (≤20 queries, 8.8 KB cap)</text>
+    <text x="732" y="219" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">• ccr_exec (compute over $TRIMTOK_PAYLOAD)</text>
+    <text x="732" y="234" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#34d399">• live #ref check for trimtok handoff</text>
   </g>
 
-  <!-- GATES strip -->
+  <!-- MIDDLE STRIP: GUARDS + HANDOFF -->
   <g>
-    <rect x="32" y="288" width="896" height="44" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1"/>
-    <circle cx="50" cy="310" r="3" fill="#fbbf24"/>
-    <text x="62" y="314" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10.5" fill="#94a3b8">GATES · min 2 KB · BPE token non-inflation · fault-preservation quality gate</text>
-    <circle cx="575" cy="310" r="3" fill="#fb7185"/>
-    <text x="587" y="314" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10.5" fill="#94a3b8">FAIL-OPEN · guard 50 ms → original passthrough</text>
+    <rect x="32" y="288" width="654" height="60" rx="9" fill="#081118" stroke="#182f3d" stroke-width="1.2"/>
+    <circle cx="52" cy="310" r="3.5" fill="#fbbf24"/>
+    <text x="64" y="314" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" fill="#f1f5f9">FAIL-OPEN DEADLINES</text>
+    <text x="210" y="314" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">200 ms monotonic core guard · 1.5 s trimtok-hook cap → raw passthrough</text>
+    <circle cx="52" cy="332" r="3.5" fill="#f87171"/>
+    <text x="64" y="336" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" fill="#f1f5f9">WRITE-SAFETY GUARD</text>
+    <text x="210" y="336" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10" fill="#94a3b8">blocks persisted [tt:...] stubs in edits &amp; staged diffs (guard-check)</text>
+
+    <rect x="716" y="288" width="292" height="60" rx="9" fill="#09191b" stroke="rgba(52,211,153,0.42)" stroke-width="1.2"/>
+    <text x="732" y="311" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" fill="#34d399">ZERO-LLM HANDOFF (≤4 KB)</text>
+    <text x="732" y="328" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#cbd5e1">Goal · Verified Checks · Git HEAD · Active Files</text>
+    <text x="732" y="341" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">Secret-redacted · live #refs · --new-chat</text>
   </g>
 
-  <!-- PERFORMANCE band -->
+  <!-- BOTTOM STRIP: VERIFIED METRICS -->
   <g>
-    <rect x="32" y="344" width="896" height="58" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
-    <text x="48" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="11" font-weight="600" fill="#64748b">VERIFIED</text>
-    <text x="165" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="12.5" font-weight="700" fill="#34d399">88.3%</text>
-    <text x="218" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#64748b">stress cut</text>
-    <text x="330" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="12.5" font-weight="700" fill="#34d399">~1.6 ms</text>
-    <text x="394" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#64748b">terminal hook</text>
-    <text x="515" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="12.5" font-weight="700" fill="#34d399">0.01 ms</text>
-    <text x="580" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#64748b">warm CCR get</text>
-    <text x="705" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="12.5" font-weight="700" fill="#34d399">100%</text>
-    <text x="752" y="378" font-family="ui-monospace,'JetBrains Mono','Cascadia Mono',Consolas,Menlo,monospace" font-size="10" fill="#64748b">fault retention</text>
+    <rect x="32" y="370" width="976" height="68" rx="10" fill="#071117" stroke="#182f3d" stroke-width="1.2"/>
+    <text x="52" y="409" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="10.5" font-weight="700" letter-spacing="0.8" fill="#64748b">VERIFIED</text>
+
+    <text x="150" y="401" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="16" font-weight="800" fill="#34d399">72.53%</text>
+    <text x="150" y="418" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">proven (32 payloads)</text>
+
+    <text x="330" y="401" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="16" font-weight="800" fill="#34d399">8 / 8</text>
+    <text x="330" y="418" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">bug-locate (-65.3% tok)</text>
+
+    <text x="515" y="401" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="16" font-weight="800" fill="#38bdf8">166 / 166</text>
+    <text x="515" y="418" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">Rust vs Py hook parity</text>
+
+    <text x="705" y="401" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="16" font-weight="800" fill="#34d399">5 / 5</text>
+    <text x="705" y="418" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">handoff 3-probe (4/4)</text>
+
+    <text x="880" y="401" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="16" font-weight="800" fill="#fbbf24">0</text>
+    <text x="880" y="418" font-family="ui-monospace,SFMono-Regular,Consolas,monospace" font-size="9.5" fill="#94a3b8">unproven / guard trips</text>
   </g>
 </svg>

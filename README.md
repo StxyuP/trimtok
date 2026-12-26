@@ -41,7 +41,7 @@
     </td>
     <td width="50%" align="center" valign="top">
       <a href="assets/showcase-ctx-guard.png"><img src="assets/showcase-ctx-guard.png" width="100%" alt="trimtok PreInvocation context and idle TTL guard: 0-model-token UI tips and /compact warning" /></a><br />
-      <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token UI tips for <code>5m</code> cache expiry &amp; <code>/compact</code></sub>
+      <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token tips for <code>5m</code> cache expiry, <code>/compact</code>, &amp; <code>trimtok handoff</code></sub>
     </td>
   </tr>
 </table>
@@ -108,23 +108,11 @@ lines=814 bytes=35818
 
 trimtok separates the universal Rust compression core from thin host adapters and a shared local vault under `~/.trimtok`:
 
-```text
-  Thin Host Adapters                          Universal Core (In-Process)
-  ├── Antigravity  rust/trimtok-hook          ├── rust/trimtok-core (pure Rust, zero pyo3)
-  │                32 KB / 800L read-gate     │   fault/secret scan, diff/traceback/test/search pruners,
-  │                8 KB wrap floor, 1.5s cap  │   repeat & template folding, sibling grouping
-  ├── Hermes       _plugin.py + context_engine├── trimtok_fast (PyO3 adapter) + Python orchestrator
-  └── Any CLI      python -m trimtok          │   AST skeletons, TOON v2 JSON, 200 ms fail-open guard
-                         │                    └── Policy & write-safety guard (secrets, SOPs, [tt:] stubs)
-                         └──────────────┬──────────────┘
-                                        ▼
-                       Shared Local Vault & MCP (~/.trimtok)
-                       ├── trimtok_ccr_v2.sqlite3 (SQLite WAL + Zstd + 16 KB FTS5 BM25)
-                       ├── usage.jsonl (per-version delivery & net-cost telemetry)
-                       └── agy_batch_mcp.py (zero-dep stdio MCP: batch_search, ccr_exec)
-```
+<p align="center">
+  <img src="docs/architecture-dark.svg" width="100%" alt="trimtok v5.15 architecture: thin host adapters, universal Rust core, local SQLite WAL + Zstd vault, guards, and zero-LLM handoff" />
+</p>
 
-Every transform writes the lossless original before emitting a `#ref`. If the store write fails, trimtok returns the raw payload rather than a broken pointer. Credentials (`.env`, `*.pem`, `*.key`, cloud tokens scanned at head and tail), edit patches, and instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) pass through byte-exact. A write-safety guard (`trimtok guard-check` plus host `pre_tool_use` / `pre_tool_call` hooks) stops agents from writing `[tt:...]` compression stubs back into source files.
+Every transform writes the lossless original before emitting a `#ref`. If the store write fails, trimtok returns the raw payload rather than a broken pointer. Credentials (`.env`, `*.pem`, `*.key`, cloud tokens scanned at head and tail), edit patches, and instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) pass through byte-exact. A write-safety guard (`trimtok guard-check` plus host `pre_tool_use` / `pre_tool_call` hooks) stops agents from writing `[tt:...]` compression stubs back into source files, while `prefix_guard` prompts before mid-thread edits to prompt-prefix configs at `>= 80k` context.
 
 ## What It Compresses
 
@@ -137,7 +125,8 @@ Every transform writes the lossless original before emitting a `#ref`. If the st
 | **JSON arrays & envelopes** | Lossless TOON v2 (`uniform` / `merged` / `buckets`) and envelope unwrapping | Round-trip parsed equality and sibling metadata keys |
 | **Web pages & snippets** | Tiered markdown de-bloating and tracking-URL stripping | Headings, tables, code fences, titles, clean URLs, and `#ref` |
 | **CLI noise** (`git`, `ls`, `npm`, `pnpm`, `pip`, `docker`, `find`) | Command-family filters (`cmd_filter`) and flag rewrites (`rewrite`) | Counts, diffs, errors, and full original behind `#ref` |
-| **Prompt prefixes** | `trimtok kv-lock` | KV-cache-stable prefix with dynamic dates/UUIDs moved to tail |
+| **Prompt prefixes** | `trimtok kv-lock` + `prefix_guard` (`ask` at `>= 80k` ctx) | KV-cache-stable prefix; prevents accidental mid-thread cache busts |
+| **Session handoffs** | `trimtok handoff` (`<= 4 KB`, zero-LLM, secret-redacted) | Next goal, verified checks, git branch/HEAD, active files, real errors, and live `#refs` |
 
 <a id="benchmarks"></a>
 ## Verified Benchmarks
@@ -152,7 +141,9 @@ Every number below was run locally on 2026-12-25 (Windows 11, CPython 3.14, Rust
 | **Decision equivalence** | `python eval/decision_eval.py` | **PASS**: `3 / 3` failure scenarios visible, `9 / 9` critical action tokens retained (`91.2%` mean reduction) |
 | **Rust vs Python hook parity** | `python rust/hook-parity/check.py` | **166 / 166 identical** across `59` scenarios (`trimtok-hook` vs Python scripts) |
 | **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **27 passed, 0 failed** (`21` `trimtok-core`, `6` `trimtok-hook`) |
-| **Python regression suite** | `python -m pytest tests/ -q` | **433 passed, 1 skipped** |
+| **Handoff 3-probe eval** | `python eval/handoff_eval.py` | **5 / 5 real transcripts scored 4 / 4** (`Recall`, `Artifact`, `Continuation`, `Safety`; `-93.0%` to `-99.9%` bytes) |
+| **Handoff unit tests** | `python -m pytest tests/test_handoff.py -q` | **6 passed, 0 failed** |
+| **Python regression suite** | `python -m pytest tests/ -q` | **442 passed, 1 skipped** |
 
 > Measured end-to-end including follow-up reads, `ccr_exec` output (never double-counted), and schema overhead: run `python -m trimtok cost --days 7` to see net tokens and estimated runway multiplier (`1 / (1 - w·s)`), or `python -m trimtok gain --days 7` for shape/tool breakdowns. Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through at 0% (`gate=passthrough_policy`).
 
@@ -182,6 +173,10 @@ python -m trimtok search "AssertionError in auth"         # SQLite FTS5 BM25 sea
 
 # Compute over a stored payload without loading it into context
 python -m trimtok exec "#c1" --code "import json, os; print(len(json.load(open(os.environ['TRIMTOK_PAYLOAD']))))"
+
+# Build a compact (<=4 KB) secret-redacted handoff for a fresh chat (or another agent)
+python -m trimtok handoff --last --goal "Ship next milestone"
+python -m trimtok handoff --last --new-chat --title "Continue work"
 
 # Host-agnostic wrapping, compression, and KV-cache prefix locking
 python -m trimtok wrap -- pytest tests/
