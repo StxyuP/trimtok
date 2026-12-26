@@ -349,9 +349,9 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         return proc.returncode
     if ns.cmd == "handoff":
         try:
-            from .handoff import build_handoff, build_handoff_from_text, create_agy_handoff_chat, find_latest_transcript
+            from .handoff import build_handoff, build_handoff_from_text, find_latest_transcript
         except ImportError:
-            from handoff import build_handoff, build_handoff_from_text, create_agy_handoff_chat, find_latest_transcript  # type: ignore
+            from handoff import build_handoff, build_handoff_from_text, find_latest_transcript  # type: ignore
         try:
             if ns.last:
                 latest = find_latest_transcript()
@@ -367,8 +367,19 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             sys.stderr.write(f"Error: cannot read transcript: {exc}\n")
             return 1
         if ns.new_chat:
+            import importlib.util
+            adapter = Path(__file__).resolve().parent.parent / "agy-plugin" / "scripts" / "agy_handoff.py"
+            if not adapter.is_file():
+                sys.stderr.write("Error: agy-plugin/scripts/agy_handoff.py not found.\n")
+                return 1
+            spec = importlib.util.spec_from_file_location("agy_handoff", adapter)
+            if spec is None or spec.loader is None:
+                sys.stderr.write("Error: cannot load agy_handoff adapter.\n")
+                return 1
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
             try:
-                conv_id = create_agy_handoff_chat(res["markdown"], title=ns.title)
+                conv_id = mod.create_agy_handoff_chat(res["markdown"], title=ns.title)
                 res["newConversationId"] = conv_id
                 res["link"] = f"conversation://{conv_id}"
             except RuntimeError as exc:

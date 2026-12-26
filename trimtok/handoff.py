@@ -10,14 +10,11 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import pathlib
 import re
 import sqlite3
 import subprocess
 import time
-import urllib.error
-import urllib.request
 from typing import Any
 
 from . import ccr
@@ -53,6 +50,7 @@ _PASS_LINE_RE = re.compile(
     r"(\b\d+\s+passed\b|\b\d+/\d+\s+identical\b|hook parity PASSED|Validation passed|^built\s*->|^\[\w+\s+[0-9a-f]{7}\]|\b[0-9a-f]{7}\.\.[0-9a-f]{7}\b)",
     re.I,
 )
+_PASS_NOISE_RE = re.compile(r"^(?:DECISIONS:|Key Facts|##\s|-\s+)", re.I)
 _ERR_CORE_RE = re.compile(
     r"(error|exception|failed|unterminated|parsererror|fatal:|panic)",
     re.I,
@@ -168,7 +166,12 @@ def _extract_decisions(assistant_texts: list[str]) -> list[str]:
 def _extract_git_hint(paths: list[str]) -> str:
     """Return branch, HEAD commit, and short `git status -s` for the first repo found."""
     seen_roots: set[pathlib.Path] = set()
-    for p in paths:
+    candidates = list(paths)
+    try:
+        candidates.append(str(pathlib.Path.cwd()))
+    except OSError:
+        pass
+    for p in candidates:
         if len(p) < 4 or (":" not in p and not p.startswith("/")):
             continue
         cp = pathlib.Path(p)
@@ -335,7 +338,7 @@ def build_handoff_from_text(
             if exit_code == 0:
                 for raw_ln in content.splitlines():
                     s = raw_ln.strip()
-                    if s and _PASS_LINE_RE.search(s):
+                    if s and not _PASS_NOISE_RE.match(s) and _PASS_LINE_RE.search(s):
                         item = _one_line(s, 110)
                         if item in passed_checks:
                             passed_checks.remove(item)
@@ -438,36 +441,3 @@ def build_handoff(
         db_path=db_path,
         include_git=include_git,
     )
-
-
-def create_agy_handoff_chat(markdown: str, *, title: str = "Handoff continuation") -> str:
-    """Create a fresh Antigravity conversation pre-loaded with handoff Markdown."""
-    addr = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
-    token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
-    if not addr or not token:
-        raise RuntimeError("ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN not set in environment.")
-    body: dict[str, Any] = {
-        "title": title,
-        "prompt": [{"text": markdown}],
-    }
-    project_id = os.environ.get("ANTIGRAVITY_PROJECT_ID", "").strip()
-    if project_id:
-        body["projectId"] = project_id
-    req = urllib.request.Request(
-        f"http://{addr}/product.v1.ConversationService/CreateConversation",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Connect-Protocol-Version": "1",
-            "x-antigravity-csrf-token": token,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"ConversationService/CreateConversation failed: {exc}") from exc
-    conv_id = str((data.get("conversation") or {}).get("id") or "")
-    if not conv_id:
-        raise RuntimeError("CreateConversation returned no conversation.id.")
-    return conv_id

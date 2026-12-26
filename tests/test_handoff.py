@@ -40,7 +40,7 @@ class HandoffTests(unittest.TestCase):
 
     def test_separates_passed_checks_and_real_nonzero_errors(self) -> None:
         lines = [
-            json.dumps({"type": "GENERIC", "exit_code": 0, "content": "fault_lines: list[str] = []\n5 passed in 0.16s\n166/166 identical"}),
+            json.dumps({"type": "GENERIC", "exit_code": 0, "content": "fault_lines: list[str] = []\nDECISIONS: - pushed a576aa1..c73d481\n5 passed in 0.16s\n166/166 identical"}),
             json.dumps({"type": "GENERIC", "exit_code": 1, "content": "Traceback (most recent call last):\n+ s = \"error\"\nSyntaxError: bad"}),
         ]
         res = build_handoff_from_text("\n".join(lines), include_git=False)
@@ -48,6 +48,7 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(res["errorsCount"], 1)
         self.assertIn("5 passed in 0.16s", res["markdown"])
         self.assertIn("166/166 identical", res["markdown"])
+        self.assertNotIn("DECISIONS:", res["markdown"])
         self.assertIn("SyntaxError: bad", res["markdown"])
         self.assertNotIn("fault_lines", res["markdown"])
         self.assertNotIn('+ s = "error"', res["markdown"])
