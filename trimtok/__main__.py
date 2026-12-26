@@ -150,6 +150,16 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_kv = sub.add_parser("kv-lock", help="Stabilize prompt content for KV-cache alignment")
     p_kv.add_argument("input", nargs="?", default="-", help="File path or '-' for stdin")
+
+    p_ho = sub.add_parser("handoff", help="Build a compact (<=4 KB) secret-redacted handoff from a transcript JSONL")
+    p_ho.add_argument("input", nargs="?", default="-", help="Transcript JSONL path or '-' for stdin")
+    p_ho.add_argument("--last", action="store_true", help="Use latest Antigravity transcript.jsonl")
+    p_ho.add_argument("--goal", default="", help="Explicit next objective for the fresh chat (Amp-style)")
+    p_ho.add_argument("--max-bytes", type=int, default=4000, help="UTF-8 byte cap (default: 4000)")
+    p_ho.add_argument("--no-git", action="store_true", help="Skip git branch/HEAD/status hint")
+    p_ho.add_argument("--json", action="store_true", help="Output structured JSON instead of Markdown")
+    p_ho.add_argument("--new-chat", action="store_true", help="Open a new Antigravity chat with this handoff")
+    p_ho.add_argument("--title", default="Handoff continuation", help="Title for --new-chat")
     return parser
 
 
@@ -337,6 +347,43 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         if not compressed.endswith("\n"):
             sys.stdout.write("\n")
         return proc.returncode
+    if ns.cmd == "handoff":
+        try:
+            from .handoff import build_handoff, build_handoff_from_text, create_agy_handoff_chat, find_latest_transcript
+        except ImportError:
+            from handoff import build_handoff, build_handoff_from_text, create_agy_handoff_chat, find_latest_transcript  # type: ignore
+        try:
+            if ns.last:
+                latest = find_latest_transcript()
+                if latest is None:
+                    sys.stderr.write("Error: no Antigravity transcript.jsonl found.\n")
+                    return 1
+                res = build_handoff(latest, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+            elif ns.input == "-":
+                res = build_handoff_from_text(sys.stdin.read(), goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+            else:
+                res = build_handoff(ns.input, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+        except OSError as exc:
+            sys.stderr.write(f"Error: cannot read transcript: {exc}\n")
+            return 1
+        if ns.new_chat:
+            try:
+                conv_id = create_agy_handoff_chat(res["markdown"], title=ns.title)
+                res["newConversationId"] = conv_id
+                res["link"] = f"conversation://{conv_id}"
+            except RuntimeError as exc:
+                sys.stderr.write(f"Error: {exc}\n")
+                return 1
+        if ns.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif ns.new_chat:
+            print(f"Created handoff chat: [Open {res['newConversationId'][:8]}]({res['link']}) "
+                  f"({res['rawBytes']:,} B -> {res['handoffBytes']:,} B, -{res['savedPct']}%, {res['ms']} ms)")
+        else:
+            sys.stdout.write(res["markdown"])
+            if not res["markdown"].endswith("\n"):
+                sys.stdout.write("\n")
+        return 0
     if ns.cmd == "kv-lock":
         try:
             from .kv_lock import stabilize_prompt
