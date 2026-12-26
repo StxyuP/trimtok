@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="trimtok Context and Idle TTL Guard">
+  <rect x="0" y="0" width="1200" height="675" rx="20" fill="#0B0F17"/>
+  <rect x="1" y="1" width="1198" height="673" rx="19" fill="none" stroke="#243045" stroke-width="1.5"/>
+
+  <!-- Top bar -->
+  <rect x="44" y="34" width="1112" height="58" rx="12" fill="#0F1522" stroke="#243045"/>
+  <rect x="58" y="47" width="32" height="32" rx="8" fill="#22D3EE" fill-opacity="0.14" stroke="#22D3EE" stroke-opacity="0.5"/>
+  <text x="74" y="69" text-anchor="middle" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="700">~</text>
+  <text x="104" y="59" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1.2">TRIMTOK V5.15 · CONTEXT &amp; IDLE TTL GUARD</text>
+  <text x="104" y="79" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="13">PreInvocation hook · systemMessage=&quot;&quot; UI tips cost 0 model tokens</text>
+  <rect x="904" y="47" width="234" height="32" rx="8" fill="#22D3EE" fill-opacity="0.14" stroke="#22D3EE" stroke-opacity="0.6"/>
+  <text x="1021" y="68" text-anchor="middle" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="700">0 MODEL TOKENS (UI TIPS)</text>
+
+  <!-- Headline -->
+  <text x="44" y="156" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="44" font-weight="800" letter-spacing="-1">See <tspan fill="#22D3EE">cache expiry</tspan> before you pay.</text>
+  <text x="44" y="190" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="18">Tracks context size and the 5m cache TTL window — automatically re-arms after /compact.</text>
+  <rect x="944" y="128" width="212" height="44" rx="10" fill="#121826" stroke="#22D3EE" stroke-opacity="0.55"/>
+  <text x="1050" y="156" text-anchor="middle" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="700">6.9–9.7 ms Rust hook</text>
+
+  <!-- Tier 1: PRE-WARN -->
+  <g transform="translate(44, 224)">
+    <rect x="0" y="0" width="1112" height="104" rx="14" fill="#111622" stroke="#243045"/>
+    <rect x="0" y="10" width="4" height="84" rx="2" fill="#F59E0B"/>
+    <text x="26" y="42" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="700">TIP · PRE-WARN</text>
+    <text x="26" y="66" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12">idle_240s_ctx_182k</text>
+    <text x="220" y="42" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">Trimtok Cache Warmth: Context is <tspan font-weight="700">~182k tokens</tspan> (current model) and idle <tspan font-weight="700">~240s</tspan> (~60s left in 5m cache TTL).</text>
+    <text x="220" y="70" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="15.5">Send next turn to stay warm, or run <tspan fill="#22D3EE">/compact</tspan> (→ ~50k) / <tspan fill="#22D3EE">trimtok handoff</tspan>.</text>
+    <text x="1084" y="42" text-anchor="end" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700">0 model tok</text>
+    <text x="1084" y="68" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12.5">7.49 ms</text>
+  </g>
+
+  <!-- Tier 2: CACHE COLD -->
+  <g transform="translate(44, 348)">
+    <rect x="0" y="0" width="1112" height="104" rx="14" fill="#111622" stroke="#243045"/>
+    <rect x="0" y="10" width="4" height="84" rx="2" fill="#22D3EE"/>
+    <text x="26" y="42" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="700">TIP · CACHE COLD</text>
+    <text x="26" y="66" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12">idle_399s_ctx_208k</text>
+    <text x="220" y="42" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">Trimtok Cache Guard: Context is <tspan font-weight="700">~208k tokens</tspan> and idle <tspan font-weight="700">~6m</tspan> (cache likely expired — est. cold rebuild <tspan font-weight="700">~208k</tspan></text>
+    <text x="220" y="70" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="15.5">uncached tok). <tspan fill="#22D3EE">/compact</tspan> shrinks it to <tspan fill="#F1F5F9" font-weight="700">~58k tok</tspan>.</text>
+    <text x="1084" y="42" text-anchor="end" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700">0 model tok</text>
+    <text x="1084" y="68" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12.5">9.66 ms</text>
+  </g>
+
+  <!-- Tier 3: WARNING HARD -->
+  <g transform="translate(44, 472)">
+    <rect x="0" y="0" width="1112" height="90" rx="14" fill="#1A1318" stroke="#EF4444" stroke-opacity="0.5"/>
+    <rect x="0" y="10" width="4" height="70" rx="2" fill="#EF4444"/>
+    <text x="26" y="42" fill="#FCA5A5" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="700">WARNING · HARD</text>
+    <text x="26" y="64" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12">ctx_240k</text>
+    <text x="220" y="50" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">Trimtok Context Guard: Context reached <tspan font-weight="700">~240k tokens</tspan> (current model). Run <tspan fill="#22D3EE">/compact</tspan> to keep this chat lean.</text>
+    <text x="1084" y="42" text-anchor="end" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700">model_warn</text>
+    <text x="1084" y="66" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12.5">9.41 ms</text>
+  </g>
+
+  <!-- Timeline strip -->
+  <rect x="44" y="582" width="1112" height="54" rx="12" fill="#0F1522" stroke="#243045"/>
+  <g font-family="ui-monospace, Consolas, monospace" font-size="12.5">
+    <circle cx="80" cy="609" r="5" fill="#22D3EE"/><text x="94" y="614" fill="#E2E8F0">100k / 160k <tspan fill="#94A3B8">UI tip</tspan></text>
+    <text x="256" y="614" fill="#94A3B8">→</text>
+    <circle cx="290" cy="609" r="5" fill="#F59E0B"/><text x="304" y="614" fill="#E2E8F0">4m–5m idle <tspan fill="#94A3B8">pre-warn</tspan></text>
+    <text x="488" y="614" fill="#94A3B8">→</text>
+    <circle cx="522" cy="609" r="5" fill="#22D3EE"/><text x="536" y="614" fill="#E2E8F0">&gt;= 5m idle <tspan fill="#94A3B8">cold alert</tspan></text>
+    <text x="720" y="614" fill="#94A3B8">→</text>
+    <circle cx="754" cy="609" r="5" fill="#EF4444"/><text x="768" y="614" fill="#E2E8F0">240k / 360k <tspan fill="#94A3B8">model warn</tspan></text>
+    <text x="960" y="614" fill="#94A3B8">→</text>
+    <circle cx="994" cy="609" r="5" fill="#10B981"/><text x="1008" y="614" fill="#34D399">/compact <tspan fill="#94A3B8">re-arm</tspan></text>
+  </g>
+</svg>

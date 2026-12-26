@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="trimtok #ref and on-demand recall">
+  <rect x="0" y="0" width="1200" height="675" rx="20" fill="#0B0F17"/>
+  <rect x="1" y="1" width="1198" height="673" rx="19" fill="none" stroke="#243045" stroke-width="1.5"/>
+
+  <!-- Top bar -->
+  <rect x="44" y="34" width="1112" height="58" rx="12" fill="#0F1522" stroke="#243045"/>
+  <rect x="58" y="47" width="32" height="32" rx="8" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.5"/>
+  <text x="74" y="69" text-anchor="middle" fill="#10B981" font-family="ui-monospace, Consolas, monospace" font-size="14" font-weight="700">tt</text>
+  <text x="104" y="59" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1.2">TRIMTOK V5.15 · #REF + ON-DEMAND RECALL</text>
+  <text x="104" y="79" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="13">SQLite WAL + Zstandard vault · lossless random access</text>
+  <rect x="1010" y="47" width="128" height="32" rx="8" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.65"/>
+  <text x="1074" y="68" text-anchor="middle" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700">-92.7% SAVED</text>
+
+  <!-- Headline -->
+  <text x="44" y="156" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="44" font-weight="800" letter-spacing="-1">Fold noise to a <tspan fill="#34D399">#ref</tspan>. Query raw later.</text>
+  <text x="44" y="190" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="18">Row 142&#39;s error lives inside [template ×219] — compute over the exact 25,291 B payload without reloading it.</text>
+  <rect x="942" y="128" width="214" height="44" rx="10" fill="#121826" stroke="#10B981" stroke-opacity="0.55"/>
+  <text x="1049" y="156" text-anchor="middle" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="700">26,832 B → 1,958 B</text>
+
+  <!-- Left panel: compressed in context -->
+  <g transform="translate(44, 224)">
+    <rect x="0" y="0" width="628" height="410" rx="14" fill="#111622" stroke="#10B981" stroke-opacity="0.45"/>
+    <text x="24" y="34" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1">1 · COMPRESSED IN CONTEXT</text>
+    <text x="604" y="34" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">events.json · 1,542 lines</text>
+    <line x1="0" y1="50" x2="628" y2="50" stroke="#243045"/>
+
+    <g font-family="ui-monospace, Consolas, monospace" font-size="14.5">
+      <text x="24" y="84" fill="#34D399">[tt:terminal kind=json hidden=1424 #c1]</text>
+      <text x="24" y="110" fill="#94A3B8">[tt:legend] Fold markers: [template ×N]. Full original in CCR.</text>
+      <text x="24" y="138" fill="#E2E8F0">[</text>
+      <text x="42" y="164" fill="#CBD5E1">{ &quot;id&quot;: 0, &quot;service&quot;: &quot;billing&quot;,</text>
+      <rect x="18" y="176" width="592" height="32" rx="5" fill="#22D3EE" fill-opacity="0.12"/>
+      <rect x="18" y="176" width="3.5" height="32" fill="#22D3EE"/>
+      <text x="32" y="197" fill="#22D3EE" font-weight="600">[template ×31]</text>
+      <text x="62" y="232" fill="#CBD5E1">&quot;status&quot;: &quot;ok&quot;, &quot;latency_ms&quot;: 12, &quot;region&quot;: &quot;us-east-1&quot;</text>
+      <rect x="18" y="246" width="592" height="32" rx="5" fill="#22D3EE" fill-opacity="0.12"/>
+      <rect x="18" y="246" width="3.5" height="32" fill="#22D3EE"/>
+      <text x="32" y="267" fill="#22D3EE" font-weight="600">[template ×219]</text>
+      <text x="42" y="302" fill="#CBD5E1">}, { &quot;id&quot;: 1, &quot;service&quot;: &quot;auth&quot;, &quot;status&quot;: &quot;ok&quot;, ... },</text>
+      <text x="42" y="326" fill="#94A3B8">...</text>
+      <text x="42" y="350" fill="#CBD5E1">{ &quot;id&quot;: 219, &quot;service&quot;: &quot;auth&quot;, &quot;status&quot;: &quot;ok&quot;, &quot;latency_ms&quot;: 15 }</text>
+      <text x="24" y="374" fill="#E2E8F0">]</text>
+    </g>
+
+    <rect x="24" y="382" width="122" height="0" fill="none"/>
+    <rect x="20" y="362" width="0" height="0" fill="none"/>
+    <text x="604" y="394" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12">0 silent byte loss · stored before emitting #c1</text>
+    <rect x="24" y="377" width="126" height="24" rx="6" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="87" y="394" text-anchor="middle" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="700">CCR ref: #c1</text>
+  </g>
+
+  <!-- Right panel: recall over #c1 -->
+  <g transform="translate(698, 224)">
+    <rect x="0" y="0" width="458" height="410" rx="14" fill="#111622" stroke="#22D3EE" stroke-opacity="0.45"/>
+    <text x="24" y="34" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1">2 · RECALL OVER #c1</text>
+    <text x="434" y="34" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">100.2 ms · exit 0</text>
+    <line x1="0" y1="50" x2="458" y2="50" stroke="#243045"/>
+
+    <text x="24" y="84" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">$ trimtok exec &quot;#c1&quot; --code &quot;...status==&#39;error&#39;...&quot;</text>
+    <rect x="24" y="100" width="410" height="106" rx="10" fill="#0B0F17" stroke="#243045"/>
+    <text x="40" y="128" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13.5">&quot;ok&quot;: true, &quot;exit_code&quot;: 0, &quot;ms&quot;: 100.2</text>
+    <rect x="34" y="140" width="390" height="54" rx="6" fill="#EF4444" fill-opacity="0.14"/>
+    <rect x="34" y="140" width="3.5" height="54" fill="#EF4444"/>
+    <text x="48" y="162" fill="#FCA5A5" font-family="ui-monospace, Consolas, monospace" font-size="12.5">rows= 220 errors= [{&#39;id&#39;: 142, &#39;service&#39;: &#39;auth&#39;,</text>
+    <text x="48" y="182" fill="#FCA5A5" font-family="ui-monospace, Consolas, monospace" font-size="12.5">&#39;status&#39;: &#39;error&#39;, &#39;latency_ms&#39;: 19, &#39;us-east-1&#39;}]</text>
+
+    <text x="24" y="242" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">$ trimtok retrieve &quot;#c1&quot; --grep &quot;error&quot;</text>
+    <rect x="24" y="256" width="410" height="68" rx="10" fill="#0B0F17" stroke="#243045"/>
+    <text x="40" y="284" fill="#22D3EE" font-family="ui-monospace, Consolas, monospace" font-size="14">999|     &quot;status&quot;: &quot;error&quot;,</text>
+    <text x="40" y="308" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12">matches_count: 1 · total_lines: 1542</text>
+
+    <rect x="24" y="344" width="410" height="48" rx="10" fill="#0F1522" stroke="#243045"/>
+    <text x="40" y="364" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="11">VAULT PAYLOAD</text>
+    <text x="40" y="383" fill="#F1F5F9" font-family="ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">25,291 B (LF)</text>
+    <text x="418" y="364" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="11">RETURNED</text>
+    <text x="418" y="383" text-anchor="end" fill="#34D399" font-family="ui-monospace, Consolas, monospace" font-size="13.5" font-weight="700">110 B fact</text>
+  </g>
+</svg>

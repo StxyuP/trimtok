@@ -6,7 +6,9 @@
 
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10+-blue?style=flat-square" alt="Python 3.10+" /></a>
+  <a href="#benchmarks"><img src="https://img.shields.io/badge/version-5.15.0-22d3ee?style=flat-square" alt="Version 5.15.0" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/core-Rust_%2B_PyO3-f97316?style=flat-square" alt="Rust Core" /></a>
+  <a href="#benchmarks"><img src="https://img.shields.io/badge/tests-442_Py_%2B_27_Rust-22c55e?style=flat-square" alt="Tests" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/vault-SQLite_WAL_%2B_Zstd-07405E?style=flat-square" alt="SQLite WAL + Zstd" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-slate?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -30,17 +32,17 @@
       <sub><strong>Read Gate (live capture)</strong> — <code>report.py</code> <code>35,818 B → 641 B</code> (<strong>-98.2%</strong>) + <code>#cq8</code></sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="assets/showcase-ref.png"><img src="assets/showcase-ref.png" width="100%" alt="trimtok #ref and ccr_exec recall: 26,832 B JSON folded to 1,958 B, row 142 queried in 100.2 ms" /></a><br />
+      <a href="assets/showcase-ref.svg"><img src="assets/showcase-ref.svg" width="100%" alt="trimtok #ref and ccr_exec recall: 26,832 B JSON folded to 1,958 B, row 142 queried in 100.2 ms" /></a><br />
       <sub><strong><code>#ref</code> + Recall</strong> — <code>26,832 B → 1,958 B</code> (<strong>-92.7%</strong>), <code>exec</code> returns <code>110 B</code> in <code>100.2 ms</code></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="assets/showcase-cache-guard.png"><img src="assets/showcase-cache-guard.png" width="100%" alt="trimtok prefix cache guard: edit_file on SKILL.md intercepted at ~243k context" /></a><br />
+      <a href="assets/showcase-cache-guard.svg"><img src="assets/showcase-cache-guard.svg" width="100%" alt="trimtok prefix cache guard: edit_file on SKILL.md intercepted at ~243k context" /></a><br />
       <sub><strong>Prefix Cache Guard</strong> — intercepts <code>SKILL.md</code> / <code>hooks.json</code> edits at <code>≥80k</code> ctx (<code>5.1–5.6 ms</code>)</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <a href="assets/showcase-ctx-guard.png"><img src="assets/showcase-ctx-guard.png" width="100%" alt="trimtok PreInvocation context and idle TTL guard: 0-model-token UI tips and /compact warning" /></a><br />
+      <a href="assets/showcase-ctx-guard.svg"><img src="assets/showcase-ctx-guard.svg" width="100%" alt="trimtok PreInvocation context and idle TTL guard: 0-model-token UI tips and /compact warning" /></a><br />
       <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token tips for <code>5m</code> cache expiry, <code>/compact</code>, &amp; <code>trimtok handoff</code></sub>
     </td>
   </tr>
@@ -191,7 +193,7 @@ python -m trimtok cost --days 7                           # Net tokens + est. ru
 python -m trimtok purge --older-than 168 --max-mb 50      # 7-day TTL + LRU size cap
 ```
 
-Over stdio MCP (`agy-plugin/mcp_config.json`), any MCP-capable host shares the same `~/.trimtok` vault through two zero-dependency tools. `batch_search` runs up to 20 concurrent text, regex, glob, or read-only git queries under an 8.8 KB cap with a `#ref`; `ccr_exec` executes built-in recipes (`json-peek`, `jsonl-stats`, `first-error`, `test-summary`) or custom Python over `$TRIMTOK_PAYLOAD`.
+Over stdio MCP (`agy-plugin/mcp_config.json`), any MCP-capable host shares the same `~/.trimtok` vault through two stdlib-only tools. `batch_search` runs up to 20 concurrent text, regex, glob, or read-only git queries under an 8.8 KB cap with a `#ref`; `ccr_exec` executes built-in recipes (`json-peek`, `jsonl-stats`, `first-error`, `test-summary`) or custom Python over `$TRIMTOK_PAYLOAD`.
 
 <a id="faq"></a>
 ## FAQ
@@ -224,7 +226,7 @@ Works standalone or alongside two zero-daemon companions:
 | Tool | Hub | Role |
 | :--- | :--- | :--- |
 | **[trimtok](https://github.com/StxyuP/trimtok)** | `~/.trimtok` | In-process context shield, write-safety guard, and lossless `#ref` vault |
-| **[MemCore](https://github.com/StxyuP/memcore)** | `~/.memcore` | Bitemporal shared memory with SQL scope boundaries and lexical recall |
+| **[MemCore](https://github.com/StxyuP/memcore)** | `~/.memcore` | Plain Markdown + Git Personal Brain, disposable SQLite FTS5 trigram index, 2-way Obsidian wikilinks, and 3-tool MCP (`v4.3.1`) |
 | **[Skill Proof](https://github.com/StxyuP/skill-proof)** | `~/.agents/skills` | Deterministic stdlib skill router and canonical vault |
 
 ## License

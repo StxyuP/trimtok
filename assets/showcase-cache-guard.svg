@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="trimtok Prefix Cache Guard">
+  <rect x="0" y="0" width="1200" height="675" rx="20" fill="#0B0F17"/>
+  <rect x="1" y="1" width="1198" height="673" rx="19" fill="none" stroke="#243045" stroke-width="1.5"/>
+
+  <!-- Top bar -->
+  <rect x="44" y="34" width="1112" height="58" rx="12" fill="#0F1522" stroke="#243045"/>
+  <rect x="58" y="47" width="32" height="32" rx="8" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-opacity="0.55"/>
+  <text x="74" y="69" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="700">!</text>
+  <text x="104" y="59" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1.2">TRIMTOK V5.15 · PREFIX CACHE GUARD</text>
+  <text x="104" y="79" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="13">PreToolUse write_file / edit_file gate · fires at &gt;= 80k context</text>
+  <rect x="996" y="47" width="142" height="32" rx="8" fill="#F59E0B" fill-opacity="0.14" stroke="#F59E0B" stroke-opacity="0.65"/>
+  <text x="1067" y="68" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="12.5" font-weight="700">DECISION: ASK</text>
+
+  <!-- Headline -->
+  <text x="44" y="156" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="44" font-weight="800" letter-spacing="-1">Stop mid-thread edits that <tspan fill="#F59E0B">bust cache.</tspan></text>
+  <text x="44" y="190" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="18">Changing GEMINI.md, hooks.json, mcp_config.json, or SKILL.md forces a cold prompt-cache rebuild.</text>
+  <rect x="954" y="128" width="202" height="44" rx="10" fill="#121826" stroke="#F59E0B" stroke-opacity="0.55"/>
+  <text x="1055" y="156" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="16" font-weight="700">~243k tok guarded</text>
+
+  <!-- Left panel: intercepted tool call -->
+  <g transform="translate(44, 224)">
+    <rect x="0" y="0" width="676" height="410" rx="14" fill="#111622" stroke="#F59E0B" stroke-opacity="0.5"/>
+    <text x="24" y="34" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1">bin/trimtok-hook pre-tool-use · INTERCEPTED</text>
+    <text x="652" y="34" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">5.57 ms · 0 LLM</text>
+    <line x1="0" y1="50" x2="676" y2="50" stroke="#243045"/>
+
+    <text x="26" y="88" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="15">toolCall: <tspan fill="#22D3EE">edit_file</tspan>(<tspan fill="#E2E8F0">&quot;.../skills/trimtok/SKILL.md&quot;</tspan>)</text>
+
+    <rect x="24" y="110" width="628" height="222" rx="14" fill="#0B0F17" stroke="#F59E0B" stroke-opacity="0.7"/>
+    <text x="48" y="148" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="15" font-weight="700">[trimtok cache guard]</text>
+    <rect x="498" y="128" width="134" height="28" rx="7" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-opacity="0.6"/>
+    <text x="565" y="147" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="600">permission: ask</text>
+
+    <text x="48" y="186" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">Editing prompt-prefix config (<tspan fill="#22D3EE">SKILL.md</tspan>) mid-thread at <tspan fill="#F59E0B" font-weight="700">~243k context</tspan></text>
+    <text x="48" y="212" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">invalidates the prompt cache (<tspan fill="#FCA5A5" font-weight="700">~243k-token cold rebuild</tspan>). Approve if</text>
+    <text x="48" y="238" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="16">intentional, or make this edit in a fresh chat.</text>
+
+    <rect x="48" y="264" width="236" height="44" rx="9" fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B"/>
+    <text x="166" y="292" text-anchor="middle" fill="#FDE68A" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="14.5" font-weight="700">Decline &amp; edit in fresh chat</text>
+
+    <rect x="298" y="264" width="138" height="44" rx="9" fill="#171F30" stroke="#334155"/>
+    <text x="367" y="292" text-anchor="middle" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, sans-serif" font-size="14.5" font-weight="600">Approve edit</text>
+
+    <text x="26" y="384" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13">Guarded files: <tspan fill="#22D3EE">GEMINI.md  hooks.json  mcp_config.json  SKILL.md  rules/*</tspan></text>
+  </g>
+
+  <!-- Right panel: real log hits -->
+  <g transform="translate(744, 224)">
+    <rect x="0" y="0" width="412" height="410" rx="14" fill="#111622" stroke="#243045"/>
+    <text x="24" y="34" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1">REAL LOG HITS (SAMPLE)</text>
+    <text x="388" y="34" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="12.5">usage.jsonl</text>
+    <line x1="0" y1="50" x2="412" y2="50" stroke="#243045"/>
+
+    <g font-family="ui-monospace, Consolas, monospace" font-size="13">
+      <text x="24" y="88" fill="#E2E8F0">ctx_243k_SKILL.md</text><text x="388" y="88" text-anchor="end" fill="#F59E0B">5.57 ms</text>
+      <rect x="24" y="98" width="364" height="12" rx="6" fill="#171F30"/>
+      <rect x="24" y="98" width="348" height="12" rx="6" fill="#EF4444"/>
+
+      <text x="24" y="142" fill="#E2E8F0">ctx_223k_SKILL.md</text><text x="388" y="142" text-anchor="end" fill="#F59E0B">5.42 ms</text>
+      <rect x="24" y="152" width="364" height="12" rx="6" fill="#171F30"/>
+      <rect x="24" y="152" width="318" height="12" rx="6" fill="#F59E0B"/>
+
+      <text x="24" y="196" fill="#E2E8F0">ctx_209k_hooks.json</text><text x="388" y="196" text-anchor="end" fill="#F59E0B">5.42 ms</text>
+      <rect x="24" y="206" width="364" height="12" rx="6" fill="#171F30"/>
+      <rect x="24" y="206" width="296" height="12" rx="6" fill="#F59E0B"/>
+
+      <text x="24" y="250" fill="#E2E8F0">ctx_209k_SKILL.md</text><text x="388" y="250" text-anchor="end" fill="#F59E0B">5.13 ms</text>
+      <rect x="24" y="260" width="364" height="12" rx="6" fill="#171F30"/>
+      <rect x="24" y="260" width="286" height="12" rx="6" fill="#F59E0B"/>
+    </g>
+
+    <rect x="24" y="302" width="364" height="40" rx="8" fill="#0F1522" stroke="#243045"/>
+    <text x="38" y="327" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="11.5">FRESH CHAT COST</text>
+    <text x="374" y="327" text-anchor="end" fill="#F1F5F9" font-family="ui-monospace, Consolas, monospace" font-size="12.5" font-weight="700">small prefix</text>
+
+    <rect x="24" y="352" width="364" height="40" rx="8" fill="#0F1522" stroke="#243045"/>
+    <text x="38" y="377" fill="#94A3B8" font-family="ui-monospace, Consolas, monospace" font-size="11.5">KILL SWITCH</text>
+    <text x="374" y="377" text-anchor="end" fill="#F1F5F9" font-family="ui-monospace, Consolas, monospace" font-size="12.5" font-weight="700">TRIMTOK_AGY_CACHE_GUARD=0</text>
+  </g>
+</svg>

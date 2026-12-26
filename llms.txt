@@ -8,7 +8,7 @@
 trimtok combines a pure Rust core (`rust/trimtok-core` via PyO3 `abi3`
 `trimtok_fast`) with thin host adapters (native Rust `trimtok-hook` for
 Antigravity, native plugin/context engine for Hermes Agent, and the universal
-CLI) plus zero-dependency stdio MCP tools (`batch_search`, `ccr_exec`). No LLM
+CLI) plus stdlib-only stdio MCP tools (`batch_search`, `ccr_exec`). No LLM
 runs in the hot path, no network port is opened, and any doubt or timeout fails
 open with the original bytes untouched.
 
