@@ -2,6 +2,17 @@
 
 All notable changes to trimtok are documented here.
 
+## [Unreleased]
+
+### Added
+- **Zero-LLM `trimtok handoff` CLI & 3-probe eval (`8e73efe`, `5bdb83a`, `afa69ef`).** Generates compact (`<=4 KB`), secret-redacted session handoffs for fresh chats with git/checks fallback, preserves offline core invariants, and surfaces `trimtok handoff` in cache and context guard tips.
+- **Showcase SVGs & README badges (`c73d481`, `51b4ad8`).** Upgraded PNG showcase cards to vector SVGs (`showcase-ref.svg`, `showcase-cache-guard.svg`, `showcase-ctx-guard.svg`), added `5.15.0` and test-count badges, compressed `assets/demo.gif` (`4.59 MB → 3.00 MB`, full `18s`), and synced the ecosystem table to MemCore `v4.3.1`.
+- **Redrawn `docs/architecture-dark.svg` (`2c7612a`).** Aligned architecture diagram to v5.15 and documented `handoff`; removed stale SVG.
+
+### Fixed
+- **Prefix-guard telemetry accounting (`3e938e8`).** Logged `before=0/after=0` for `prefix_guard` nudges so prompt-cache warnings never inflate byte-saving stats.
+- **Repo hygiene (`51b4ad8`).** Clarified MCP tooling as `stdlib-only` in `README.md` and `llms.txt`; removed merged `home-repo/skills` branch from local and `origin`.
+
 ## [5.15.0] - 2026-12-16
 
 ### Added
