@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick Start</a> ·
+  <a href="#showcase">Showcase</a> ·
   <a href="#real-output">Real Output</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
@@ -21,9 +22,30 @@
   <a href="#faq">FAQ</a>
 </p>
 
-<p align="center">
-  <img src="assets/demo.gif" width="100%" alt="trimtok demo: 35.8 KB file folded to a 641 B AST skeleton and queried via ccr_exec" />
-</p>
+<a id="showcase"></a>
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="assets/demo.gif"><img src="assets/demo.gif" width="100%" alt="trimtok read-gate demo: 35,818 B file folded to 641 B AST skeleton with #cq8 vault ref" /></a><br />
+      <sub><strong>Read Gate (live capture)</strong> — <code>report.py</code> <code>35,818 B → 641 B</code> (<strong>-98.2%</strong>) + <code>#cq8</code></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="assets/showcase-ref.png"><img src="assets/showcase-ref.png" width="100%" alt="trimtok #ref and ccr_exec recall: 26,832 B JSON folded to 1,958 B, row 142 queried in 100.2 ms" /></a><br />
+      <sub><strong><code>#ref</code> + Recall</strong> — <code>26,832 B → 1,958 B</code> (<strong>-92.7%</strong>), <code>exec</code> returns <code>110 B</code> in <code>100.2 ms</code></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="assets/showcase-cache-guard.png"><img src="assets/showcase-cache-guard.png" width="100%" alt="trimtok prefix cache guard: edit_file on SKILL.md intercepted at ~243k context" /></a><br />
+      <sub><strong>Prefix Cache Guard</strong> — intercepts <code>SKILL.md</code> / <code>hooks.json</code> edits at <code>≥80k</code> ctx (<code>5.1–5.6 ms</code>)</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="assets/showcase-ctx-guard.png"><img src="assets/showcase-ctx-guard.png" width="100%" alt="trimtok PreInvocation context and idle TTL guard: 0-model-token UI tips and /compact warning" /></a><br />
+      <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token UI tips for <code>5m</code> cache expiry &amp; <code>/compact</code></sub>
+    </td>
+  </tr>
+</table>
+<p align="center"><sub>Guard and <code>#ref</code> cards are rendered from exact <code>trimtok-hook</code> / CLI outputs and local <code>usage.jsonl</code> timings (neutral fixture, paths redacted).</sub></p>
 
 Coding agents burn most of their context window on passing test logs, repeated whole-file reads, verbose JSON, and scraped web pages. **trimtok** intercepts noisy tool and terminal output in-process, folds it to structural signal, and writes every original byte to a local SQLite WAL + Zstandard vault before returning a `#ref`. No LLM runs in the hot path. Nothing opens a network port. If a transform hits its monotonic 200 ms guard or encounters a secret or playbook file, trimtok fails open and passes the original bytes untouched.
 
