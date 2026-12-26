@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>trimtok logo</title><g transform="translate(-24.96 -24.96) scale(1.195)">
+  <title id="tt-symbol">trimtok symbol</title>
+  <g fill="#F1F5F9">
+    <polygon points="38,46 218,46 218,56 178,96 78,96 38,56"/>
+    <polygon points="38,210 218,210 218,200 178,160 78,160 38,200"/>
+  </g>
+  <polygon points="70,128 86,112 170,112 186,128 170,144 86,144" fill="#F59E0B"/>
+</g></svg>
