@@ -1,11 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="trimtok logo" width="84" height="84" />
-</p>
-
-<h1 align="center">trimtok</h1>
-
-<p align="center">
-  <strong>Deterministic, lossless-retrievable context shield for AI coding agents</strong>
+  <img src="assets/hero-banner.svg" alt="trimtok — Deterministic, lossless-retrievable context shield for AI coding agents" width="100%" />
 </p>
 
 <p align="center">

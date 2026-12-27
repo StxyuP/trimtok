@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="tt-hero-title tt-hero-desc">
+  <title id="tt-hero-title">trimtok — Deterministic Context Shield</title>
+  <desc id="tt-hero-desc">Hero banner featuring the trimtok Compression Clamp mark, wordmark, and core engineering guarantees.</desc>
+
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#334155" fill-opacity="0.4"/>
+    </pattern>
+    <radialGradient id="amberGlow" cx="77%" cy="50%" r="27%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0D1117" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fadeLeft" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0D1117" stop-opacity="1"/>
+      <stop offset="50%" stop-color="#0D1117" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#0D1117" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="frame">
+      <rect x="0" y="0" width="1200" height="360" rx="20"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <!-- Base dark surface -->
+    <rect x="0" y="0" width="1200" height="360" fill="#0D1117"/>
+
+    <!-- Technical dot-grid across right half -->
+    <rect x="460" y="0" width="740" height="360" fill="url(#grid)"/>
+    <rect x="0" y="0" width="1200" height="360" fill="url(#amberGlow)"/>
+    <rect x="460" y="0" width="320" height="360" fill="url(#fadeLeft)"/>
+
+    <!-- Subtle top rail with amber accent -->
+    <rect x="0" y="0" width="1200" height="3" fill="#1E293B"/>
+    <rect x="64" y="0" width="144" height="3" fill="#F59E0B"/>
+
+    <!-- Left content block -->
+    <g transform="translate(64, 0)">
+      <!-- Eyebrow pill -->
+      <rect x="0" y="54" width="234" height="28" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1"/>
+      <circle cx="16" cy="68" r="3.5" fill="#F59E0B"/>
+      <text x="29" y="72.5" fill="#E2E8F0" font-family="ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.1">V5.15.0 · RUST + PYTHON</text>
+
+      <!-- Wordmark -->
+      <text x="-2" y="156" fill="#F1F5F9" font-family="ui-sans-serif, 'Segoe UI', Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="76" font-weight="800" letter-spacing="-1.6">trimtok</text>
+
+      <!-- Tagline -->
+      <text x="2" y="198" fill="#CBD5E1" font-family="ui-sans-serif, 'Segoe UI', Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.2">Deterministic, lossless-retrievable context shield</text>
+
+      <!-- Supporting line -->
+      <text x="2" y="229" fill="#94A3B8" font-family="ui-sans-serif, 'Segoe UI', Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="15.5">Fold noisy logs &amp; files to <tspan fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-weight="600">#ref</tspan> · keep every original byte in SQLite WAL + Zstd.</text>
+
+      <!-- Fact chips (from README.md) -->
+      <g transform="translate(0, 264)" font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace" font-size="12" font-weight="600">
+        <rect x="0" y="0" width="142" height="32" rx="8" fill="#161B22" stroke="#30363D"/>
+        <text x="71" y="20.5" text-anchor="middle" fill="#E2E8F0">0 LLM hot path</text>
+
+        <rect x="154" y="0" width="164" height="32" rx="8" fill="#161B22" stroke="#30363D"/>
+        <text x="236" y="20.5" text-anchor="middle" fill="#E2E8F0">200 ms fail-open</text>
+
+        <rect x="330" y="0" width="166" height="32" rx="8" fill="#161B22" stroke="#30363D"/>
+        <text x="413" y="20.5" text-anchor="middle" fill="#F59E0B">Lossless CCR #ref</text>
+      </g>
+    </g>
+
+    <!-- Right visual: verbose lines converging into Compression Clamp -> #ref -->
+    <g transform="translate(740, 0)">
+      <!-- Subtle verbose input lines leading into the clamp jaws -->
+      <g stroke="#475569" stroke-width="1.5" stroke-linecap="round">
+        <line x1="-24" y1="86" x2="62" y2="86" opacity="0.5"/>
+        <line x1="-42" y1="102" x2="54" y2="102" opacity="0.35"/>
+        <line x1="-10" y1="118" x2="64" y2="118" opacity="0.6"/>
+        <line x1="-10" y1="242" x2="64" y2="242" opacity="0.6"/>
+        <line x1="-42" y1="258" x2="54" y2="258" opacity="0.35"/>
+        <line x1="-24" y1="274" x2="62" y2="274" opacity="0.5"/>
+      </g>
+
+      <!-- Technical axis crosshair centered at (186, 180) -->
+      <g stroke="#334155" stroke-width="1" stroke-dasharray="4 6" opacity="0.65">
+        <line x1="186" y1="30" x2="186" y2="306"/>
+        <line x1="28" y1="180" x2="318" y2="180"/>
+      </g>
+
+      <!-- Uniform 12px-margin square bracket reticle around the 196x196 mark -->
+      <g stroke="#475569" stroke-width="1.5" fill="none" opacity="0.85">
+        <path d="M76,86 L76,70 L92,70"/>
+        <path d="M296,86 L296,70 L280,70"/>
+        <path d="M76,274 L76,290 L92,290"/>
+        <path d="M296,274 L296,290 L280,290"/>
+      </g>
+
+      <!-- Exact TT-B Compression Clamp mark (196x196 at x=88..284, y=82..278) -->
+      <g transform="translate(88, 82) scale(0.765625)">
+        <rect width="256" height="256" rx="56" fill="#0D1117"/>
+        <g fill="#F1F5F9">
+          <polygon points="38,46 218,46 218,56 178,96 78,96 38,56"/>
+          <polygon points="38,210 218,210 218,200 178,160 78,160 38,200"/>
+        </g>
+        <polygon points="70,128 86,112 170,112 186,128 170,144 86,144" fill="#F59E0B"/>
+      </g>
+
+      <!-- Single amber output rail + #ref pill -->
+      <line x1="296" y1="180" x2="324" y2="180" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+      <rect x="326" y="164" width="68" height="32" rx="8" fill="#161B22" stroke="#F59E0B" stroke-opacity="0.75" stroke-width="1.2"/>
+      <text x="360" y="184.5" text-anchor="middle" fill="#F59E0B" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700">#ref</text>
+
+      <!-- Micro-label -->
+      <text x="186" y="324" text-anchor="middle" fill="#64748B" font-family="ui-monospace, Consolas, monospace" font-size="10.5" letter-spacing="1.4">RAW BYTES  →  SIGNAL  →  VAULT</text>
+    </g>
+  </g>
+
+  <!-- Crisp outer hairline frame -->
+  <rect x="1" y="1" width="1198" height="358" rx="19" fill="none" stroke="#262D38" stroke-width="1.5"/>
+</svg>
