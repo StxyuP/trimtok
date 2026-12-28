@@ -76,6 +76,23 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("FullyQualifiedErrorId", res["markdown"])
         self.assertNotIn(": 280", res["markdown"])
 
+    def test_filters_failed_summary_from_verified_checks_and_collapses_escaped_paths(self) -> None:
+        """Verify chained exit-0 outputs drop failed pytest lines and collapse double backslashes."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                {"name": "edit_file", "args": {"Path": r"C:\\Users\\demo\\repo\\a.py", "Replacement": "def f(): pass"}},
+                {"name": "edit_file", "args": {"Path": r"C:\\Users\\demo\\repo\\b.py", "Replacement": "def g(): pass"}},
+            ]}),
+            json.dumps({"type": "GENERIC", "content": "Command exited with code 0.\n1 failed, 23 passed in 0.71s\n24 passed in 0.53s"}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), include_git=False)
+        self.assertEqual(res["passedCount"], 1)
+        self.assertIn("24 passed in 0.53s", res["markdown"])
+        self.assertNotIn("1 failed", res["markdown"])
+        self.assertIn("root: `C:\\Users\\demo\\repo\\`", res["markdown"])
+        self.assertIn("a.py (f), b.py (g)", res["markdown"])
+        self.assertNotIn("\\\\", res["markdown"])
+
     def test_modified_vs_read_files_with_common_root_and_symbols(self) -> None:
         """Verify modified files keep inline touched symbols and factor shared root prefix."""
         lines = [

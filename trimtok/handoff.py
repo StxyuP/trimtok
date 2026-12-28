@@ -61,6 +61,7 @@ _PASS_LINE_RE = re.compile(
     re.I,
 )
 _PASS_NOISE_RE = re.compile(r"^(?:DECISIONS:|Key Facts|##\s|-\s+)", re.I)
+_FAIL_IN_PASS_RE = re.compile(r"\b[1-9]\d*\s+(?:failed|errors?)\b", re.I)
 _ERR_CORE_RE = re.compile(
     r"(syntaxerror|typeerror|nameerror|valueerror|keyerror|attributeerror|importerror|modulenotfounderror|"
     r"assertionerror|filenotfounderror|permissionerror|indexerror|runtimeerror|traceback|"
@@ -287,7 +288,7 @@ def _compress_paths(paths: list[str]) -> tuple[str, list[str]]:
     if len(paths) < 2:
         return "", paths
     sep = "\\" if any("\\" in p for p in paths) else "/"
-    normed = [p.replace("/", sep).replace("\\", sep) for p in paths]
+    normed = [re.sub(r"[\\/]+", lambda _m: sep, p) for p in paths]
     try:
         common = os.path.commonpath(normed)
     except ValueError:
@@ -587,7 +588,7 @@ def build_handoff_from_text(
                     resolved_errors += 1
                 for raw_ln in content.splitlines():
                     s = raw_ln.strip()
-                    if s and not _PASS_NOISE_RE.match(s) and _PASS_LINE_RE.search(s):
+                    if s and not _PASS_NOISE_RE.match(s) and _PASS_LINE_RE.search(s) and not _FAIL_IN_PASS_RE.search(s):
                         _append_unique(passed_checks, _one_line(s, 100), 8)
             elif exit_code not in (None, 0):
                 sig = task_cmds.pop(m_tid.group(1)) if (m_tid and m_tid.group(1) in task_cmds) else (
