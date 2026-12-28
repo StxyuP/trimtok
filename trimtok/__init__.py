@@ -17,8 +17,8 @@ __version__ = VERSION
 
 _SUBMODULES = frozenset({
     "ccr", "context_engine", "core", "cost", "dedup", "dedup_file_lane",
-    "filters", "guard", "lanes", "policy", "pruners", "report", "signals",
-    "toon_codec", "trimtok_fast",
+    "filters", "guard", "handoff", "lanes", "policy", "pruners", "report",
+    "signals", "toon_codec", "trimtok_fast",
 })
 
 

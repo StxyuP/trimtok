@@ -69,6 +69,54 @@ def filter_live_refs(candidates: list[str], db_path: pathlib.Path | None = None)
     return [f"#{a}" for a in ordered if a in live][:16]
 
 
+def _load_ref_labels(
+    refs: list[str],
+    audit_path: pathlib.Path | None = None,
+    max_tail_bytes: int = 262_144,
+) -> dict[str, str]:
+    """Read tail of Trimtok audit.jsonl to attach short labels to live #refs."""
+    if not refs:
+        return {}
+    path = audit_path or (pathlib.Path(ccr.default_dir()) / "audit.jsonl")
+    if not path.is_file():
+        return {}
+    wanted = {r.lstrip("#") for r in refs}
+    labels: dict[str, str] = {}
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - max_tail_bytes))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return {}
+    for line in reversed(tail.splitlines()):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        h = str(row.get("hash") or "").lstrip("#")
+        if not h or h not in wanted or h in labels:
+            continue
+        cmd = str(row.get("command") or "").strip()
+        if not cmd:
+            kind = str(row.get("kind") or "").strip()
+            if kind:
+                labels[h] = kind[:24]
+            continue
+        # Strip leading cd/Set-Location prelude so the label names the real command.
+        if "&&" in cmd:
+            cmd = cmd.split("&&")[-1].strip()
+        elif ";" in cmd:
+            cmd = cmd.split(";")[-1].strip()
+        labels[h] = _FAST.handoff_one_line(cmd, 28)
+        if len(labels) == len(wanted):
+            break
+    return labels
+
+
 def _discover_fts_refs(
     query_terms: list[str],
     existing_refs: list[str],
@@ -486,6 +534,14 @@ def build_handoff_from_text(
     fts_terms = [pathlib.Path(p).stem for p in mod_all[-3:]]
     fts_refs = _discover_fts_refs(fts_terms, live_refs) if (include_fts and db_path is None) else []
     all_refs = live_refs + fts_refs
+    ref_labels = _load_ref_labels(
+        all_refs,
+        audit_path=(db_path.parent / "audit.jsonl") if db_path is not None else None,
+    )
+    ref_display = ", ".join(
+        f"{r} ({ref_labels[r.lstrip('#')]})" if r.lstrip("#") in ref_labels else r
+        for r in all_refs
+    )
 
     decisions = _FAST.extract_decisions(assistant_texts)
     constraint_prefixes = {c[:24].lower() for c in constraints}
@@ -534,7 +590,7 @@ def build_handoff_from_text(
         ("P0", "## Hard Constraints (Pinned)", list(constraints)),
         ("P1", "## Carried Over", ([carried_anchor] if carried_anchor else [])),
         ("P1", "## Pending Steps", list(pending_steps)),
-        ("P1", "## Live CCR Refs", ([", ".join(all_refs)] if all_refs else [])),
+        ("P1", "## Live CCR Refs", ([ref_display] if ref_display else [])),
         ("P2", "## Active Errors (Unresolved)", recent_errs),
         ("P2", "## Git", ([git_hint] if git_hint else [])),
         ("P2", "## Modified Files", mod_lines),

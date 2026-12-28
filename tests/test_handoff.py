@@ -32,11 +32,16 @@ class HandoffTests(unittest.TestCase):
             con.execute("INSERT INTO chunks VALUES ('abc', '#c1', X'', 0.0, 0)")
             con.commit()
             con.close()
+            (Path(td) / "audit.jsonl").write_text(
+                json.dumps({"hash": "#c1", "command": "cd repo && pytest -q", "kind": "text"}) + "\n",
+                encoding="utf-8",
+            )
             lines = [
                 json.dumps({"type": "PLANNER_RESPONSE", "content": "See #c1 and #comparison and #cbd5e1 and #c99"}),
             ]
             res = build_handoff_from_text("\n".join(lines), db_path=db, include_git=False)
             self.assertEqual(res["liveRefs"], ["#c1"])
+            self.assertIn("#c1 (pytest -q)", res["markdown"])
             self.assertNotIn("#comparison", res["markdown"])
             self.assertNotIn("#cbd5e1", res["markdown"])
 
