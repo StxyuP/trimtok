@@ -358,15 +358,32 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 if latest is None:
                     sys.stderr.write("Error: no Antigravity transcript.jsonl found.\n")
                     return 1
-                res = build_handoff(latest, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+                res = build_handoff(
+                    latest, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
+                )
             elif ns.input == "-":
-                res = build_handoff_from_text(sys.stdin.read(), goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+                res = build_handoff_from_text(
+                    sys.stdin.read(), goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
+                )
             else:
-                res = build_handoff(ns.input, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git)
+                res = build_handoff(
+                    ns.input, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
+                )
         except OSError as exc:
             sys.stderr.write(f"Error: cannot read transcript: {exc}\n")
             return 1
         if ns.new_chat:
+            # Pin the emitted checkpoint in Trimtok's SQLite CCR store so refs remain traceable.
+            try:
+                from . import ccr as _ccr
+            except ImportError:
+                import ccr as _ccr  # type: ignore
+            try:
+                cp_ref = _ccr.put(res["markdown"])
+                if cp_ref and _ccr.pin(cp_ref):
+                    res["pinnedRef"] = cp_ref
+            except Exception:
+                pass
             import importlib.util
             adapter = Path(__file__).resolve().parent.parent / "agy-plugin" / "scripts" / "agy_handoff.py"
             if not adapter.is_file():

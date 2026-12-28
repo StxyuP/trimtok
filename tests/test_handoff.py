@@ -1,4 +1,4 @@
-"""Focused unit tests for lean zero-LLM handoff extraction."""
+"""Focused unit tests for anchored zero-LLM handoff extraction."""
 
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ from trimtok.handoff import build_handoff_from_text, redact_secrets
 
 
 class HandoffTests(unittest.TestCase):
-    """Cover security, live refs, passed/failed checks, goal, carry-over, Thai safety, and byte cap."""
+    """Cover security, live refs, AGY exit reconciliation, constraints, file anchors, and byte budgeting."""
 
     def test_redacts_secret_tokens(self) -> None:
+        """Verify credential patterns are replaced before handoff emission."""
         raw = "token=sk-1234567890abcdef1234567890 and ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ12"
         clean, count = redact_secrets(raw)
         self.assertEqual(count, 2)
@@ -23,6 +24,7 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(clean.count("[REDACTED_SECRET]"), 2)
 
     def test_filters_refs_against_live_sqlite(self) -> None:
+        """Verify only live CCR aliases survive filtering."""
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "trimtok_ccr_v2.sqlite3"
             con = sqlite3.connect(db)
@@ -39,6 +41,7 @@ class HandoffTests(unittest.TestCase):
             self.assertNotIn("#cbd5e1", res["markdown"])
 
     def test_separates_passed_checks_and_real_nonzero_errors(self) -> None:
+        """Verify generic JSONL exit_code records keep real passes and errors without noise."""
         lines = [
             json.dumps({"type": "GENERIC", "exit_code": 0, "content": "fault_lines: list[str] = []\nDECISIONS: - pushed a576aa1..c73d481\n5 passed in 0.16s\n166/166 identical"}),
             json.dumps({"type": "GENERIC", "exit_code": 1, "content": "Traceback (most recent call last):\n+ s = \"error\"\nSyntaxError: bad"}),
@@ -53,7 +56,45 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("fault_lines", res["markdown"])
         self.assertNotIn('+ s = "error"', res["markdown"])
 
+    def test_agy_exit_text_and_background_task_reconciliation(self) -> None:
+        """Verify AGY text exit codes resolve matching background failures and drop numeric/PS noise."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_a.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": 'Tool is running as a background task with task id: abc-123/task-9'}),
+            json.dumps({"type": "SYSTEM_MESSAGE", "content": 'Task id "abc-123/task-9" finished with result:\nCommand exited with code 1.\n+ FullyQualifiedErrorId : FakeId\nAssertionError: boom'}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_a.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Command exited with code 0.\n12 passed in 0.5s"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "bad-cmd"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Command exited with code 1.\n280\nNameError: missing_x"}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), include_git=False)
+        self.assertEqual(res["resolvedErrorsCount"], 1)
+        self.assertEqual(res["errorsCount"], 1)
+        self.assertEqual(res["passedCount"], 1)
+        self.assertIn("NameError: missing_x", res["markdown"])
+        self.assertNotIn("AssertionError: boom", res["markdown"])
+        self.assertNotIn("FullyQualifiedErrorId", res["markdown"])
+        self.assertNotIn(": 280", res["markdown"])
+
+    def test_modified_vs_read_files_with_common_root_and_symbols(self) -> None:
+        """Verify modified files keep inline touched symbols and factor shared root prefix."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                {"name": "read_file", "args": {"Path": r"C:\repo\app\docs\guide.md"}},
+                {"name": "edit_file", "args": {"Path": r"C:\repo\app\src\alpha.py", "Replacement": "def compute_delta(x):\n    return x"}},
+                {"name": "write_file", "args": {"Path": r"C:\repo\app\src\beta.py", "Content": "class StateLedger:\n    pass\n"}},
+            ]}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), include_git=False)
+        self.assertEqual(res["modifiedCount"], 2)
+        self.assertIn("root: `C:\\repo\\app\\src\\`", res["markdown"])
+        self.assertIn("alpha.py (compute_delta)", res["markdown"])
+        self.assertIn("beta.py (StateLedger)", res["markdown"])
+        self.assertIn("## Read Files (recent)", res["markdown"])
+        self.assertIn("guide.md", res["markdown"])
+
     def test_drops_urls_and_skips_thai_midword_fragment(self) -> None:
+        """Verify URLs and dangling Thai combining fragments are excluded."""
         lines = [
             json.dumps({
                 "type": "PLANNER_RESPONSE",
@@ -68,14 +109,28 @@ class HandoffTests(unittest.TestCase):
         ]
         res = build_handoff_from_text("\n".join(lines), source_id="abcd1234-test", include_git=False)
         self.assertIn("WAIT FOR USER", res["markdown"])
-        active_files = res["markdown"].split("## Active Files")[1]
+        active_files = res["markdown"].split("## Active Files")[1].split("\n\n## ")[0]
         self.assertIn("handoff.py", active_files)
         self.assertNotIn("img.shields", active_files)
         self.assertNotIn("file:///", res["markdown"])
         self.assertNotIn("ืออยากย้าย", res["markdown"])
         self.assertEqual(res["ctxTokens"], 92000)
 
+    def test_strips_unbalanced_markdown_and_dedupes_constraints(self) -> None:
+        """Verify dangling bold markers are stripped and pinned constraints do not repeat in recent requests."""
+        lines = [
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nห้ามแก้ schema เดิมโดยเด็ดขาดนะ\n</USER_REQUEST>"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "content": "- Verdict: `GO` (แก้ด่วนก่อนเลย)** — test suite"}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), include_git=False)
+        self.assertEqual(res["constraintsCount"], 1)
+        self.assertIn("## Hard Constraints (Pinned)", res["markdown"])
+        self.assertNotIn("## Recent Requests", res["markdown"])
+        for ln in res["markdown"].splitlines():
+            self.assertEqual(ln.count("**") % 2, 0, f"unbalanced bold in: {ln}")
+
     def test_goal_and_carried_over_anchor(self) -> None:
+        """Verify explicit Next Goal overrides wait guard and preserves carried-over anchor."""
         lines = [
             json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\n# Handoff (prev1234 · ~190k tok)\n\n## Next Goal\n- Ship Phase 1\n</USER_REQUEST>"}),
             json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nverify tests\n</USER_REQUEST>"}),
@@ -86,13 +141,27 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("WAIT FOR USER", res["markdown"])
         self.assertIn("## Carried Over\n- # Handoff (prev1234 · ~190k tok) — prev goal: Ship Phase 1", res["markdown"])
 
-    def test_enforces_utf8_byte_cap(self) -> None:
-        lines = [
-            json.dumps({"type": "USER_INPUT", "content": f"<USER_REQUEST>\nคำขอที่ {i} " + ("ก" * 120) + "\n</USER_REQUEST>"})
-            for i in range(10)
-        ]
-        res = build_handoff_from_text("\n".join(lines), max_bytes=900, include_git=False)
-        self.assertLessEqual(len(res["markdown"].encode("utf-8")), 900)
+    def test_priority_budget_keeps_refs_and_constraints_under_tight_cap(self) -> None:
+        """Verify priority budgeting preserves pinned constraints and live refs without slicing tail."""
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "trimtok_ccr_v2.sqlite3"
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE chunks (sha TEXT PRIMARY KEY, alias TEXT UNIQUE, content BLOB, created_at REAL, pinned INTEGER)")
+            con.execute("INSERT INTO chunks VALUES ('abc', '#c7', X'', 0.0, 0)")
+            con.commit()
+            con.close()
+            lines = [
+                json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nห้ามลบ production db\n</USER_REQUEST>"}),
+                json.dumps({"type": "GENERIC", "content": "saved ref #c7"}),
+            ] + [
+                json.dumps({"type": "USER_INPUT", "content": f"<USER_REQUEST>\nคำขอที่ {i} " + ("ก" * 120) + "\n</USER_REQUEST>"})
+                for i in range(10)
+            ]
+            res = build_handoff_from_text("\n".join(lines), max_bytes=900, db_path=db, include_git=False)
+            self.assertLessEqual(len(res["markdown"].encode("utf-8")), 900)
+            self.assertFalse(res["hardTruncated"])
+            self.assertIn("ห้ามลบ production db", res["markdown"])
+            self.assertIn("#c7", res["markdown"])
 
 
 if __name__ == "__main__":
