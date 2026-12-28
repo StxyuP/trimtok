@@ -2,6 +2,7 @@ pub mod dialect;
 pub mod error;
 pub mod filters;
 pub mod guard;
+pub mod handoff;
 pub mod kv_lock;
 pub mod policy;
 pub mod prerewrite;
@@ -9,6 +10,14 @@ pub mod toon;
 pub use error::TtError;
 pub use filters::try_command_filter_impl;
 pub use guard::{find_first_stub_marker_impl, find_stub_markers_impl, StubHit};
+pub use handoff::{
+    cmd_signature_impl, collapse_path_seps_impl, extract_carried_anchor_impl,
+    extract_constraints_impl, extract_decisions_impl, extract_edit_anchors_impl,
+    extract_exit_code_impl, extract_handoff_paths_impl, extract_handoff_refs_impl,
+    extract_task_id_impl, extract_user_req_impl, handoff_one_line_impl,
+    is_handoff_pass_line_impl, pick_handoff_error_line_impl, redact_secrets_impl,
+    strip_unbalanced_md_impl,
+};
 pub use kv_lock::{extract_dynamic_impl, stabilize_prompt_impl, DynamicFragment};
 pub use policy::{
     budget_for_impl, classify_impl, fold_min_lines_impl, level_for_pressure_impl,

@@ -580,6 +580,122 @@ fn parse_toon_prefix(line: &str) -> Option<String> {
     trimtok_core::parse_toon_prefix_impl(line)
 }
 
+/// Port of handoff.redact_secrets.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn redact_secrets(text: &str) -> (String, usize) {
+    trimtok_core::redact_secrets_impl(text)
+}
+
+/// Port of handoff._one_line with word and Thai combining-mark-safe truncation.
+#[pyfunction]
+#[pyo3(signature = (text, limit = 160))]
+fn handoff_one_line(text: &str, limit: usize) -> String {
+    trimtok_core::handoff_one_line_impl(text, limit)
+}
+
+/// Port of handoff._strip_unbalanced_md.
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn strip_unbalanced_md(line: &str) -> String {
+    trimtok_core::strip_unbalanced_md_impl(line)
+}
+
+/// Port of handoff user-request body extractor.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn extract_user_req(content: &str) -> String {
+    trimtok_core::extract_user_req_impl(content)
+}
+
+/// Port of handoff AGY exit-code extractor.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn extract_exit_code(content: &str) -> Option<i32> {
+    trimtok_core::extract_exit_code_impl(content)
+}
+
+/// Port of handoff AGY background task-id extractor.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn extract_task_id(content: &str) -> Option<String> {
+    trimtok_core::extract_task_id_impl(content)
+}
+
+/// Port of handoff path extractor with lookbehind guard rewrite.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn extract_handoff_paths(text: &str) -> Vec<String> {
+    trimtok_core::extract_handoff_paths_impl(text)
+}
+
+/// Port of handoff CCR `#c...` ref extractor.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn extract_handoff_refs(text: &str) -> Vec<String> {
+    trimtok_core::extract_handoff_refs_impl(text)
+}
+
+/// Port of handoff._extract_constraints.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn extract_constraints(text: &str) -> Vec<String> {
+    trimtok_core::extract_constraints_impl(text)
+}
+
+/// Port of handoff pass-line filter for verified exit-0 checks.
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn is_handoff_pass_line(line: &str) -> bool {
+    trimtok_core::is_handoff_pass_line_impl(line)
+}
+
+/// Port of handoff._pick_error_line.
+#[pyfunction]
+#[pyo3(signature = (content))]
+fn pick_handoff_error_line(content: &str) -> String {
+    trimtok_core::pick_handoff_error_line_impl(content)
+}
+
+/// Port of handoff._extract_decisions.
+#[pyfunction]
+#[pyo3(signature = (assistant_texts))]
+fn extract_decisions(assistant_texts: Vec<String>) -> Vec<String> {
+    trimtok_core::extract_decisions_impl(&assistant_texts)
+}
+
+/// Port of handoff._extract_edit_anchors.
+#[pyfunction]
+#[pyo3(signature = (chunks, start_line = None, end_line = None))]
+fn extract_edit_anchors(
+    chunks: Vec<String>,
+    start_line: Option<i64>,
+    end_line: Option<i64>,
+) -> Vec<String> {
+    trimtok_core::extract_edit_anchors_impl(&chunks, start_line, end_line)
+}
+
+/// Port of handoff._extract_carried_anchor.
+#[pyfunction]
+#[pyo3(signature = (first_user_text))]
+fn extract_carried_anchor(first_user_text: &str) -> String {
+    trimtok_core::extract_carried_anchor_impl(first_user_text)
+}
+
+/// Port of handoff path-separator collapser.
+#[pyfunction]
+#[pyo3(signature = (path, sep))]
+fn collapse_path_seps(path: &str, sep: &str) -> String {
+    trimtok_core::collapse_path_seps_impl(path, sep)
+}
+
+/// Port of handoff._cmd_signature.
+#[pyfunction]
+#[pyo3(signature = (cmd))]
+fn cmd_signature(cmd: &str) -> String {
+    trimtok_core::cmd_signature_impl(cmd)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -620,5 +736,21 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_toon_num, m)?)?;
     m.add_function(wrap_pyfunction!(parse_toon_header, m)?)?;
     m.add_function(wrap_pyfunction!(parse_toon_prefix, m)?)?;
+    m.add_function(wrap_pyfunction!(redact_secrets, m)?)?;
+    m.add_function(wrap_pyfunction!(handoff_one_line, m)?)?;
+    m.add_function(wrap_pyfunction!(strip_unbalanced_md, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_user_req, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_exit_code, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_task_id, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_handoff_paths, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_handoff_refs, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_constraints, m)?)?;
+    m.add_function(wrap_pyfunction!(is_handoff_pass_line, m)?)?;
+    m.add_function(wrap_pyfunction!(pick_handoff_error_line, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_decisions, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_edit_anchors, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_carried_anchor, m)?)?;
+    m.add_function(wrap_pyfunction!(collapse_path_seps, m)?)?;
+    m.add_function(wrap_pyfunction!(cmd_signature, m)?)?;
     Ok(())
 }
