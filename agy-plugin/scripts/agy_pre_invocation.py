@@ -36,7 +36,7 @@ from agy_common import (  # noqa: E402
     save_conv_state,
 )
 
-SOFT_UI_THRESHOLDS = (100_000, 160_000)
+SOFT_UI_THRESHOLDS = (160_000,)
 MODEL_THRESHOLDS = (240_000, 360_000)
 ALL_THRESHOLDS = SOFT_UI_THRESHOLDS + MODEL_THRESHOLDS
 
@@ -62,9 +62,10 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
     if not conv_id:
         return {}
 
-    idle_ctx_min = env_int("TRIMTOK_AGY_IDLE_TOKENS", 80_000, min_val=1)
-    prewarn_secs = env_int("TRIMTOK_AGY_CACHE_PREWARN_SECS", 240, min_val=0)
+    idle_ctx_min = env_int("TRIMTOK_AGY_IDLE_TOKENS", 140_000, min_val=1)
+    prewarn_secs = env_int("TRIMTOK_AGY_CACHE_PREWARN_SECS", 0, min_val=0)
     ttl_secs = env_int("TRIMTOK_AGY_CACHE_TTL_SECS", 300, min_val=1)
+    idle_cooldown_secs = env_int("TRIMTOK_AGY_IDLE_COOLDOWN_SECS", 1800, min_val=0)
 
     ctx_tokens, model_from_log, last_ts = read_latest_context_tokens(transcript_path, conv_id=conv_id)
     if ctx_tokens <= 0:
@@ -91,11 +92,18 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                     crossed = t
 
             idle_secs = idle_seconds_since(last_ts) if ctx_tokens >= idle_ctx_min else 0.0
+            last_idle_ts = state["last_idle_ts"]
+            cooldown_ok = (
+                not last_idle_ts
+                or idle_cooldown_secs == 0
+                or idle_seconds_since(last_idle_ts) >= idle_cooldown_secs
+            )
             idle_hit = (
                 ctx_tokens >= idle_ctx_min
                 and idle_secs >= ttl_secs
                 and bool(last_ts)
-                and last_ts != state["last_idle_ts"]
+                and last_ts != last_idle_ts
+                and cooldown_ok
             )
             prewarn_hit = (
                 not idle_hit

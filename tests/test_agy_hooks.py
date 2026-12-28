@@ -10,6 +10,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "agy-plugin" / "scripts"
@@ -79,29 +80,41 @@ class TestAgyHooks(unittest.TestCase):
         _write_transcript(transcript, 10_000, 30_000, _iso_ago(10))
         self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
 
-        # 105k context -> 0-model-token UI tip
+        # Below soft threshold (105k) -> stay silent to avoid alert fatigue
         _write_transcript(transcript, 5_000, 100_000, _iso_ago(10))
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
+
+        # 170k context -> 0-model-token UI tip
+        _write_transcript(transcript, 20_000, 150_000, _iso_ago(10))
         res = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = res["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
-        self.assertIn("105k tokens", step["metadata"]["user_markdown"])
+        self.assertIn("170k tokens", step["metadata"]["user_markdown"])
 
         # Same tier again -> silent {}
         self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
 
-        # Idle 4m30s (270s) at 105k -> cache warmth pre-warning (0 model tokens)
-        _write_transcript(transcript, 5_000, 100_000, _iso_ago(270))
-        prewarn = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
+        # Idle 4m30s (270s) with default prewarn off -> silent {}
+        _write_transcript(transcript, 20_000, 150_000, _iso_ago(270))
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
+
+        # Opt-in prewarn via env -> fires cache warmth tip
+        with unittest.mock.patch.dict(os.environ, {"TRIMTOK_AGY_CACHE_PREWARN_SECS": "240"}):
+            prewarn = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = prewarn["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
         self.assertIn("Cache Warmth", step["metadata"]["user_markdown"])
 
-        # Idle 6m (360s) at 105k -> cold cache alert (0 model tokens)
-        _write_transcript(transcript, 5_000, 100_000, _iso_ago(360))
+        # Idle 6m (360s) at 170k -> cold cache alert (0 model tokens)
+        _write_transcript(transcript, 20_000, 150_000, _iso_ago(360))
         cold = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = cold["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
         self.assertIn("likely expired", step["metadata"]["user_markdown"])
+
+        # New turn idle 6m within 30m cooldown -> suppressed {}
+        _write_transcript(transcript, 20_000, 150_000, _iso_ago(350))
+        self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
 
         # 250k -> model-facing hard warning
         _write_transcript(transcript, 10_000, 240_000, _iso_ago(5))

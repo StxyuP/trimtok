@@ -14,9 +14,9 @@ use crate::common::{
 use serde_json::{json, Value};
 use std::time::Instant;
 
-const SOFT_UI_THRESHOLDS: [i64; 2] = [100_000, 160_000];
+const SOFT_UI_THRESHOLDS: [i64; 1] = [160_000];
 const MODEL_THRESHOLDS: [i64; 2] = [240_000, 360_000];
-const ALL_THRESHOLDS: [i64; 4] = [100_000, 160_000, 240_000, 360_000];
+const ALL_THRESHOLDS: [i64; 3] = [160_000, 240_000, 360_000];
 
 /// Compact human duration: "4m", "1h", "1h 5m".
 fn format_duration(seconds: f64) -> String {
@@ -60,9 +60,10 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
         return json!({});
     }
 
-    let idle_ctx_min = env_int("TRIMTOK_AGY_IDLE_TOKENS", 80_000, 1);
-    let prewarn_secs = env_int("TRIMTOK_AGY_CACHE_PREWARN_SECS", 240, 0);
+    let idle_ctx_min = env_int("TRIMTOK_AGY_IDLE_TOKENS", 140_000, 1);
+    let prewarn_secs = env_int("TRIMTOK_AGY_CACHE_PREWARN_SECS", 0, 0);
     let ttl_secs = env_int("TRIMTOK_AGY_CACHE_TTL_SECS", 300, 1);
+    let idle_cooldown_secs = env_int("TRIMTOK_AGY_IDLE_COOLDOWN_SECS", 1800, 0);
 
     let (ctx_tokens, model_from_log, last_ts) =
         read_latest_context_tokens(&transcript_path, &conv_id);
@@ -116,10 +117,14 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                 .get("last_prewarn_ts")
                 .map(|v| v.as_str().unwrap_or("").to_string())
                 .unwrap_or_default();
+            let cooldown_ok = last_idle_ts.is_empty()
+                || idle_cooldown_secs == 0
+                || idle_seconds_since(&last_idle_ts) >= idle_cooldown_secs as f64;
             idle_hit = ctx_tokens >= idle_ctx_min
                 && idle_secs >= ttl_secs as f64
                 && !last_ts.is_empty()
-                && last_ts != last_idle_ts;
+                && last_ts != last_idle_ts
+                && cooldown_ok;
             prewarn_hit = !idle_hit
                 && ctx_tokens >= idle_ctx_min
                 && prewarn_secs > 0

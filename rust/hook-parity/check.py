@@ -152,15 +152,9 @@ def build_corpus() -> list[dict]:
     )
     sc.append(
         {
-            "name": "preinv-soft-100k-then-silent",
+            "name": "preinv-soft-100k-silent",
             "fixtures": [transcript([_row(5_000, 100_000, ago=10.1)])],
-            "steps": [
-                {
-                    **_inv("conv-soft"),
-                    "expect_contains": ["**~105k tokens**", "Trimtok Context Guard"],
-                },
-                {**_inv("conv-soft"), "expect_exact": {}},
-            ],
+            "steps": [{**_inv("conv-soft"), "expect_exact": {}}],
         }
     )
     sc.append(
@@ -192,6 +186,7 @@ def build_corpus() -> list[dict]:
     sc.append(
         {
             "name": "preinv-cache-prewarn",
+            "env": {"TRIMTOK_AGY_IDLE_TOKENS": "80000", "TRIMTOK_AGY_CACHE_PREWARN_SECS": "240"},
             "fixtures": [transcript([_row(5_000, 100_000, ago=270.1)])],
             # threshold already notified at 100k (and last_ctx == 105k, so no
             # re-arm), leaving only the cache-warmth branch to fire.
@@ -253,6 +248,7 @@ def build_corpus() -> list[dict]:
     sc.append(
         {
             "name": "preinv-cache-cold",
+            "env": {"TRIMTOK_AGY_IDLE_TOKENS": "80000"},
             "fixtures": [transcript([_row(5_000, 100_000, ago=360.1)])],
             "seed_state": {
                 "conv_id": "conv-cold",
@@ -376,9 +372,9 @@ def build_corpus() -> list[dict]:
         {
             "name": "preinv-rotated-chunk",
             "fixtures": [
-                transcript([_row(12_000, 88_000, ago=10.1)], rel="transcripts/chunks/transcript_full/0001.jsonl")
+                transcript([_row(12_000, 148_000, ago=10.1)], rel="transcripts/chunks/transcript_full/0001.jsonl")
             ],
-            "steps": [{**_inv("conv-chunk"), "expect_contains": ["**~100k tokens**"]}],
+            "steps": [{**_inv("conv-chunk"), "expect_contains": ["**~160k tokens**"]}],
         }
     )
     sc.append(
@@ -407,12 +403,12 @@ def build_corpus() -> list[dict]:
             "fixtures": [
                 transcript(
                     [
-                        _row(10_000, 90_000, ago=10.1),
+                        _row(10_000, 150_000, ago=10.1),
                         *("filler line without tokens " + "y" * 200 for _ in range(1500)),
                     ]
                 )
             ],
-            "steps": [{**_inv("conv-tail"), "expect_contains": ["**~100k tokens**"]}],
+            "steps": [{**_inv("conv-tail"), "expect_contains": ["**~160k tokens**"]}],
         }
     )
     sc.append(
@@ -425,7 +421,7 @@ def build_corpus() -> list[dict]:
     sc.append(
         {
             "name": "preinv-model-hint-and-unicode",
-            "fixtures": [transcript([{**_row(5_000, 100_000, ago=10.1), "model": ""}])],
+            "fixtures": [transcript([{**_row(15_000, 150_000, ago=10.1), "model": ""}])],
             "steps": [
                 {
                     **_inv("conv-model", modelName="รุ่นทดสอบ-😀"),
@@ -438,14 +434,14 @@ def build_corpus() -> list[dict]:
         {
             "name": "preinv-idle-tokens-env",
             "env": {"TRIMTOK_AGY_IDLE_TOKENS": "200000"},
-            "fixtures": [transcript([_row(5_000, 100_000, ago=360.1)])],
-            "steps": [{**_inv("conv-idle-env"), "expect_contains": ["**~105k tokens**"]}],
+            "fixtures": [transcript([_row(20_000, 150_000, ago=360.1)])],
+            "steps": [{**_inv("conv-idle-env"), "expect_contains": ["**~170k tokens**"]}],
         }
     )
     sc.append(
         {
             "name": "preinv-ttl-and-prewarn-env",
-            "env": {"TRIMTOK_AGY_CACHE_TTL_SECS": "100", "TRIMTOK_AGY_CACHE_PREWARN_SECS": "50"},
+            "env": {"TRIMTOK_AGY_IDLE_TOKENS": "80000", "TRIMTOK_AGY_CACHE_TTL_SECS": "100", "TRIMTOK_AGY_CACHE_PREWARN_SECS": "50"},
             "fixtures": [transcript([_row(5_000, 100_000, ago=60.1)])],
             "seed_state": {
                 "conv_id": "conv-ttl",
@@ -471,7 +467,7 @@ def build_corpus() -> list[dict]:
     sc.append(
         {
             "name": "preinv-ttl-env-cold",
-            "env": {"TRIMTOK_AGY_CACHE_TTL_SECS": "100", "TRIMTOK_AGY_CACHE_PREWARN_SECS": "50"},
+            "env": {"TRIMTOK_AGY_IDLE_TOKENS": "80000", "TRIMTOK_AGY_CACHE_TTL_SECS": "100", "TRIMTOK_AGY_CACHE_PREWARN_SECS": "50"},
             "fixtures": [transcript([_row(5_000, 100_000, ago=120.1)])],
             "seed_state": {
                 "conv_id": "conv-ttl-cold",
@@ -524,7 +520,7 @@ def build_corpus() -> list[dict]:
             "fixtures": [
                 transcript(
                     [
-                        _row(5_000, 100_000, ago=10.1),
+                        _row(15_000, 150_000, ago=10.1),
                         "{broken json with input_tokens",
                         {"input_tokens": "abc", "cache_read_tokens": 5},
                         {"note": "no token keys here"},
@@ -532,7 +528,7 @@ def build_corpus() -> list[dict]:
                     ]
                 )
             ],
-            "steps": [{**_inv("conv-broken"), "expect_contains": ["**~105k tokens**"]}],
+            "steps": [{**_inv("conv-broken"), "expect_contains": ["**~165k tokens**"]}],
         }
     )
     sc.append(
