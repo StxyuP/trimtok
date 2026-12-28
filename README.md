@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10+-blue?style=flat-square" alt="Python 3.10+" /></a>
   <a href="#benchmarks"><img src="https://img.shields.io/badge/version-5.15.0-22d3ee?style=flat-square" alt="Version 5.15.0" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/core-Rust_%2B_PyO3-f97316?style=flat-square" alt="Rust Core" /></a>
-  <a href="#benchmarks"><img src="https://img.shields.io/badge/tests-442_Py_%2B_27_Rust-22c55e?style=flat-square" alt="Tests" /></a>
+  <a href="#benchmarks"><img src="https://img.shields.io/badge/tests-447_Py_%2B_27_Rust-22c55e?style=flat-square" alt="Tests" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/vault-SQLite_WAL_%2B_Zstd-07405E?style=flat-square" alt="SQLite WAL + Zstd" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-slate?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -41,7 +41,7 @@
     </td>
     <td width="50%" align="center" valign="top">
       <a href="assets/showcase-ctx-guard.svg"><img src="assets/showcase-ctx-guard.svg" width="100%" alt="trimtok PreInvocation context and idle TTL guard: 0-model-token UI tips and /compact warning" /></a><br />
-      <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token tips for <code>5m</code> cache expiry, <code>/compact</code>, &amp; <code>trimtok handoff</code></sub>
+      <sub><strong>Context &amp; Idle TTL Guard</strong> — <code>0</code>-model-token inline copy card for <code>/trimtok-handoff</code> &amp; <code>/compact</code> at <code>5m</code> cache expiry</sub>
     </td>
   </tr>
 </table>
@@ -126,7 +126,7 @@ Every transform writes the lossless original before emitting a `#ref`. If the st
 | **Web pages & snippets** | Tiered markdown de-bloating and tracking-URL stripping | Headings, tables, code fences, titles, clean URLs, and `#ref` |
 | **CLI noise** (`git`, `ls`, `npm`, `pnpm`, `pip`, `docker`, `find`) | Command-family filters (`cmd_filter`) and flag rewrites (`rewrite`) | Counts, diffs, errors, and full original behind `#ref` |
 | **Prompt prefixes** | `trimtok kv-lock` + `prefix_guard` (`ask` at `>= 80k` ctx) | KV-cache-stable prefix; prevents accidental mid-thread cache busts |
-| **Session handoffs** | `trimtok handoff` (`<= 4 KB`, zero-LLM, secret-redacted) | Next goal, verified checks, git branch/HEAD, active files, real errors, and live `#refs` |
+| **Session handoffs** | `trimtok handoff` / `/trimtok-handoff` (`<= 4.8 KB`, zero-LLM, priority-budgeted, secret-redacted) | Pinned negative constraints, AGY text exit-code & background `task_id` reconciliation (`open` vs `resolved`), freq+recency modified/read files (disambiguated basenames, symbol & `Lstart-Lend` anchors), live `#refs` + FTS5-linked refs, SQLite pin on `--new-chat`, optional 1-shot semantic note in skill (no tool loop) |
 
 <a id="benchmarks"></a>
 ## Verified Benchmarks
@@ -142,8 +142,10 @@ Every number below was run locally on 2026-12-25 (Windows 11, CPython 3.14, Rust
 | **Rust vs Python hook parity** | `python rust/hook-parity/check.py` | **166 / 166 identical** across `59` scenarios (`trimtok-hook` vs Python scripts) |
 | **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **27 passed, 0 failed** (`21` `trimtok-core`, `6` `trimtok-hook`) |
 | **Handoff 3-probe eval** | `python eval/handoff_eval.py` | **5 / 5 real transcripts scored 4 / 4** (`Recall`, `Artifact`, `Continuation`, `Safety`; `-93.0%` to `-99.9%` bytes) |
-| **Handoff unit tests** | `python -m pytest tests/test_handoff.py -q` | **6 passed, 0 failed** |
-| **Python regression suite** | `python -m pytest tests/ -q` | **442 passed, 1 skipped** |
+| **Anchored handoff vs native `/compact` (offline replay, `n=23`, 4 KB)** | Local replay on real `transcript_full.jsonl` checkpoints (`3be6235`) | **3,760 B vs 27,647 B (-86.4%)**, constraints **90.4% vs 66.7%**, mod files **58.0% vs 51.8%**, live `#refs` **100.0% vs 18.0%**, `0` hard truncations, `66` open / `204` resolved errors |
+| **Post-compact re-read replay (`n=18`, `139` re-reads, 4.8 KB)** | Local replay (`960ba9c`, freq+recency + basenames + read line anchors) | **4,441 B vs 28,379 B (-84.3%)**, re-read cover **76.3%** (`34.0%` w/ symbol/line hints) vs native **88.5%** at 6.4x size, anchor density **5.5x** (`1.33` vs `0.24 hits/KB`), constraints **84.5% vs 75.7%** |
+| **Handoff unit tests** | `python -m pytest tests/test_handoff.py -q` | **11 passed, 0 failed** |
+| **Python regression suite** | `python -m pytest tests/ -q` | **447 passed, 1 skipped** |
 
 > Measured end-to-end including follow-up reads, `ccr_exec` output (never double-counted), and schema overhead: run `python -m trimtok cost --days 7` to see net tokens and estimated runway multiplier (`1 / (1 - w·s)`), or `python -m trimtok gain --days 7` for shape/tool breakdowns. Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through at 0% (`gate=passthrough_policy`).
 
@@ -174,9 +176,9 @@ python -m trimtok search "AssertionError in auth"         # SQLite FTS5 BM25 sea
 # Compute over a stored payload without loading it into context
 python -m trimtok exec "#c1" --code "import json, os; print(len(json.load(open(os.environ['TRIMTOK_PAYLOAD']))))"
 
-# Build a compact (<=4 KB) secret-redacted handoff for a fresh chat (or another agent)
+# Build an anchored (<=4.8 KB) secret-redacted handoff (or run /trimtok-handoff in AGY)
 python -m trimtok handoff --last --goal "Ship next milestone"
-python -m trimtok handoff --last --new-chat --title "Continue work"
+python -m trimtok handoff --last --new-chat --title "Continue work"   # also pins checkpoint in ~/.trimtok SQLite
 
 # Host-agnostic wrapping, compression, and KV-cache prefix locking
 python -m trimtok wrap -- pytest tests/
