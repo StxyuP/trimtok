@@ -159,7 +159,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ho.add_argument("--no-git", action="store_true", help="Skip git branch/HEAD/status hint")
     p_ho.add_argument("--json", action="store_true", help="Output structured JSON instead of Markdown")
     p_ho.add_argument("--new-chat", action="store_true", help="Open a new Antigravity chat with this handoff")
-    p_ho.add_argument("--title", default="Handoff continuation", help="Title for --new-chat")
+    p_ho.add_argument("--title", default="", help="Title for --new-chat (auto-derived from latest task when omitted)")
     return parser
 
 
@@ -395,8 +395,10 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                 return 1
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
+            chat_title = ns.title.strip() or str(res.get("suggestedTitle") or "").strip() or "Handoff continuation"
             try:
-                conv_id = mod.create_agy_handoff_chat(res["markdown"], title=ns.title)
+                conv_id = mod.create_agy_handoff_chat(res["markdown"], title=chat_title)
+                res["title"] = chat_title
                 res["newConversationId"] = conv_id
                 res["link"] = f"conversation://{conv_id}"
             except RuntimeError as exc:
@@ -405,7 +407,7 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         if ns.json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         elif ns.new_chat:
-            print(f"Created handoff chat: [Open {res['newConversationId'][:8]}]({res['link']}) "
+            print(f"Created handoff chat \"{res['title']}\": [Open {res['newConversationId'][:8]}]({res['link']}) "
                   f"({res['rawBytes']:,} B -> {res['handoffBytes']:,} B, -{res['savedPct']}%, {res['ms']} ms)")
         else:
             sys.stdout.write(res["markdown"])

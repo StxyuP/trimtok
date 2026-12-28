@@ -21,6 +21,7 @@ from . import ccr
 from . import trimtok_fast as _FAST
 
 MAX_HANDOFF_BYTES = 4800
+MAX_TITLE_CHARS = 56
 _URL_HOST_NOISE = ("http://", "https://", "file://", "img.shields", "shields.io", "github.com")
 _READ_TOOLS = frozenset({"read_file", "view_file", "list_dir", "grep_search", "find_by_name"})
 _MOD_TOOLS = frozenset({
@@ -30,6 +31,15 @@ _MOD_TOOLS = frozenset({
     "replace_file_content",
     "multi_replace_file_content",
 })
+_TITLE_ACK_NOISE = frozenset({
+    "ok", "okay", "yes", "yep", "no", "go", "done", "continue", "next",
+    "โอเค", "เค", "ได้เลย", "ได้", "ต่อ", "ทำเลย", "ลุย", "ลุยต่อ",
+    "ครับ", "ค่ะ", "นะ", "ใช่", "เอาเลย", "ตกลง", "รับทราบ",
+})
+_TITLE_LEAD_FILLERS = (
+    "โอเค", "งั้น", "เออ", "เดี๋ยว",
+    "ok", "okay", "alright", "now", "please",
+)
 
 
 def redact_secrets(text: str) -> tuple[str, int]:
@@ -243,6 +253,80 @@ def _format_compact_names(paths: list[str]) -> list[str]:
     return out
 
 
+def _is_bare_slash_cmd(text: str) -> bool:
+    """Return True for single-token slash commands such as `/compact` or `/trimtok-handoff`."""
+    s = text.strip()
+    return s.startswith("/") and len(s.split()) == 1 and "/" not in s[1:] and "\\" not in s
+
+
+def _strip_title_fillers(text: str) -> str:
+    """Remove leading conversational filler words only when followed by whitespace."""
+    cur = text.strip()
+    for _ in range(3):
+        parts = cur.split(None, 1)
+        if len(parts) < 2:
+            break
+        head, rest = parts[0].strip(",:;!"), parts[1].strip()
+        if head.lower() in _TITLE_LEAD_FILLERS and len(rest) >= 8:
+            cur = rest
+            continue
+        break
+    return cur
+
+
+def _extract_repo_name(git_hint: str) -> str:
+    """Extract repository name from a formatted `repo \\`name\\`` git hint."""
+    marker = "repo `"
+    pos = git_hint.find(marker)
+    if pos == -1:
+        return ""
+    rest = git_hint[pos + len(marker):]
+    end = rest.find("`")
+    return rest[:end].strip() if end > 0 else ""
+
+
+def _suggest_handoff_title(
+    *,
+    source_id: str,
+    goal: str,
+    pending_steps: list[str],
+    last_step_idx: int,
+    user_reqs: list[str],
+    last_req_idx: int,
+    mod_all: list[str],
+    git_hint: str,
+) -> str:
+    """Derive a short secret-redacted conversation title from the latest task state."""
+    candidate = ""
+    if goal.strip():
+        candidate = goal.strip()
+    else:
+        active_step = next(
+            (st[len("[in_progress] "):].strip() for st in pending_steps if st.startswith("[in_progress] ")),
+            "",
+        )
+        if active_step and last_step_idx >= last_req_idx:
+            candidate = active_step
+        else:
+            for req in reversed(user_reqs):
+                cleaned = _strip_title_fillers(req)
+                if len(cleaned) < 4 or _is_bare_slash_cmd(cleaned):
+                    continue
+                if cleaned.lower().strip(".!?") in _TITLE_ACK_NOISE:
+                    continue
+                candidate = cleaned
+                break
+        if not candidate and mod_all:
+            repo = _extract_repo_name(git_hint)
+            names = ", ".join(_format_compact_names(mod_all)[:2])
+            candidate = f"{repo}: {names}" if repo else names
+        if not candidate:
+            repo = _extract_repo_name(git_hint)
+            candidate = f"Handoff {repo} ({source_id[:8]})" if repo else f"Handoff ({source_id[:8]})"
+    clean, _ = redact_secrets(_FAST.handoff_one_line(candidate, MAX_TITLE_CHARS))
+    return clean or f"Handoff ({source_id[:8]})"
+
+
 def _append_unique(items: list[str], value: str, cap: int) -> None:
     """Move or append value to the end of items while enforcing cap."""
     if not value:
@@ -354,6 +438,8 @@ def build_handoff_from_text(
     pending_cmds: list[str] = []
     task_cmds: dict[str, str] = {}
     pending_steps: list[str] = []
+    last_step_idx = -1
+    last_req_idx = -1
     read_files: list[str] = []
     modified_files: list[str] = []
     read_stats: dict[str, tuple[int, int]] = {}
@@ -395,8 +481,9 @@ def build_handoff_from_text(
             if not seen_first_user:
                 seen_first_user = True
                 carried_anchor = _FAST.extract_carried_anchor(clean)
-            if clean and clean != "/compact" and not clean.lstrip().startswith(("# Handoff (", "# Anchored Checkpoint")):
+            if clean and not _is_bare_slash_cmd(clean) and not clean.lstrip().startswith(("# Handoff (", "# Anchored Checkpoint")):
                 _append_unique(user_reqs, _FAST.handoff_one_line(clean, 150), 8)
+                last_req_idx = idx
                 for hit in _FAST.extract_constraints(clean):
                     _append_unique(constraints, hit, 12)
             for cp in _FAST.extract_handoff_paths(clean):
@@ -462,6 +549,7 @@ def build_handoff_from_text(
                             if isinstance(st, dict) and st.get("status") in ("in_progress", "pending", "failed")
                         ]
                         pending_steps = state_steps[:6]
+                        last_step_idx = idx
         elif kind == "tool" and content.strip():
             ref_candidates.extend(_FAST.extract_handoff_refs(content))
             for cp in _FAST.extract_handoff_paths(content[:4000]):
@@ -551,6 +639,16 @@ def build_handoff_from_text(
     git_paths = list(reversed(mod_all)) + list(reversed(read_only)) + fallback_paths
     git_hint = _extract_git_hint(git_paths) if include_git else ""
     goal_clean = _FAST.handoff_one_line(goal, 220) if goal.strip() else ""
+    suggested_title = _suggest_handoff_title(
+        source_id=source_id,
+        goal=goal_clean,
+        pending_steps=pending_steps,
+        last_step_idx=last_step_idx,
+        user_reqs=user_reqs,
+        last_req_idx=last_req_idx,
+        mod_all=mod_all,
+        git_hint=git_hint,
+    )
 
     ctx_label = f" · ~{ctx_tokens // 1000}k tok" if ctx_tokens > 0 else ""
     guard_line = (
@@ -653,6 +751,7 @@ def build_handoff_from_text(
     out_bytes = len(encoded)
     return {
         "sourceId": source_id,
+        "suggestedTitle": suggested_title,
         "goal": goal_clean,
         "carriedOver": carried_anchor,
         "markdown": markdown,

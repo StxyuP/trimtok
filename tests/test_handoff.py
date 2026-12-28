@@ -198,6 +198,51 @@ class HandoffTests(unittest.TestCase):
             self.assertIn("ห้ามลบ production db", res["markdown"])
             self.assertIn("#c7", res["markdown"])
 
+    def test_suggests_title_from_goal_active_step_or_latest_request(self) -> None:
+        """Verify auto-title prefers explicit goal, active step, or latest substantive request."""
+        # Explicit goal wins.
+        lines = [json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nold task\n</USER_REQUEST>"})]
+        res_goal = build_handoff_from_text("\n".join(lines), goal="Release v5.16 tag", include_git=False)
+        self.assertEqual(res_goal["suggestedTitle"], "Release v5.16 tag")
+
+        # Active in_progress step wins when it is at or after the latest user message.
+        step_lines = [
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nปรับระบบตั้งชื่อแชต\n</USER_REQUEST>"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                {"name": "update_steps", "args": {"steps": [{"title": "Add handoff auto-title", "status": "in_progress"}]}},
+            ]}),
+        ]
+        res_step = build_handoff_from_text("\n".join(step_lines), include_git=False)
+        self.assertEqual(res_step["suggestedTitle"], "Add handoff auto-title")
+
+        # Newer user request overrides stale in_progress step; skips slash commands, acks, and fillers.
+        req_lines = step_lines + [
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nโอเค ฝากเคลียร์ขยะใน Rustup และ Cargo ด้วย\n</USER_REQUEST>"}),
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nโอเค\n</USER_REQUEST>"}),
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\n/trimtok-handoff\n</USER_REQUEST>"}),
+        ]
+        res_req = build_handoff_from_text("\n".join(req_lines), include_git=False)
+        self.assertEqual(res_req["suggestedTitle"], "ฝากเคลียร์ขยะใน Rustup และ Cargo ด้วย")
+        self.assertNotIn("/trimtok-handoff", res_req["markdown"])
+
+    def test_suggests_title_fallback_to_modified_files_and_source_id(self) -> None:
+        """Verify auto-title falls back to modified files or source id and redacts secrets."""
+        file_lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                {"name": "edit_file", "args": {"Path": r"C:\repo\trimtok\handoff.py", "Replacement": "def x(): pass"}},
+                {"name": "edit_file", "args": {"Path": r"C:\repo\trimtok\__main__.py", "Replacement": "def y(): pass"}},
+            ]}),
+        ]
+        res_files = build_handoff_from_text("\n".join(file_lines), source_id="abcd1234", include_git=False)
+        self.assertEqual(res_files["suggestedTitle"], "handoff.py, __main__.py")
+
+        res_empty = build_handoff_from_text("", source_id="deadbeef-999", include_git=False)
+        self.assertEqual(res_empty["suggestedTitle"], "Handoff (deadbeef)")
+
+        res_secret = build_handoff_from_text("", goal="fix sk-1234567890abcdef1234567890", include_git=False)
+        self.assertNotIn("sk-1234567890", res_secret["suggestedTitle"])
+        self.assertIn("[REDACTED_SECRET]", res_secret["suggestedTitle"])
+
 
 if __name__ == "__main__":
     unittest.main()
