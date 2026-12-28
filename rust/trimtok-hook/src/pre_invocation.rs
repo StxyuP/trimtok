@@ -184,7 +184,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                 reason: Some(&format!("idle_{}s_ctx_{}k", idle_secs as i64, k_tokens)),
             });
             return tip(format!(
-                "> [!TIP] **Trimtok Cache Warmth:** Context is **~{}k tokens** (`{}`) and idle **~{}s** (~{}s left in typical 5m cache TTL). Send your next turn now to keep the cache warm, or run `/compact` to shrink any cold rebuild from ~{}k to ~{}k tokens.",
+                "> [!TIP] **Trimtok Cache Warmth:** Context is **~{}k tokens** (`{}`) and idle **~{}s** (~{}s left in typical 5m cache TTL). Send your next turn now to keep cache warm, or compact (~{}k → ~{}k):\n```text\n/compact\n```",
                 k_tokens, model_label, idle_secs as i64, rem_s, k_tokens, est_post_compact_k
             ));
         }
@@ -201,7 +201,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
             reason: Some(&format!("idle_{}s_ctx_{}k", idle_secs as i64, k_tokens)),
         });
         return tip(format!(
-            "> [!TIP] **Trimtok Cache Guard:** Context is **~{}k tokens** (`{}`) and idle **~{}** (prompt cache likely expired — est. cold rebuild **~{}k uncached tok**). Running `/compact` keeps this thread while shrinking cold rebuild to **~{}k tok**, or run `trimtok handoff --last --new-chat` to continue in a fresh chat.",
+            "> [!TIP] **Trimtok Cache Guard:** Context is **~{}k tokens** (`{}`) and idle **~{}** (prompt cache likely expired — est. cold rebuild **~{}k uncached tok**). Copy a command below:\n**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n```text\n/trimtok-handoff\n```\n**Keep this thread (~{}k tok):**\n```text\n/compact\n```",
             k_tokens,
             model_label,
             format_duration(idle_secs),
@@ -223,7 +223,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
             reason: Some(&format!("ctx_{}k", crossed / 1000)),
         });
         return tip(format!(
-            "> [!TIP] **Trimtok Context Guard:** Context is **~{}k tokens** (`{}`){}. Running `/compact` at your next milestone keeps replay costs low and responses fast.",
+            "> [!TIP] **Trimtok Context Guard:** Context is **~{}k tokens** (`{}`){}. Copy at your next milestone:\n```text\n/trimtok-handoff\n```",
             k_tokens, model_label, idle_note
         ));
     }
@@ -249,7 +249,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                     ),
                     "metadata": {
                         "user_markdown": format!(
-                            "> [!WARNING] **Trimtok Context Guard:** Context reached **~{}k tokens** (`{}`){}. Run `/compact` to keep this chat lean, or `trimtok handoff --last --new-chat` to continue in a fresh chat.",
+                            "> [!WARNING] **Trimtok Context Guard:** Context reached **~{}k tokens** (`{}`){}. Copy a command below:\n**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n```text\n/trimtok-handoff\n```\n**Keep this thread:**\n```text\n/compact\n```",
                             k_tokens, model_label, idle_note
                         )
                     },

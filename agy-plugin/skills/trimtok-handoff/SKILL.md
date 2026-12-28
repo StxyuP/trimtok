@@ -28,3 +28,8 @@ Use when the user runs `/trimtok-handoff` or asks to move the current long conve
 
 - Skip creating a second handoff chat when one was already created for the same turn unless the user asks for another.
 - Keep the fresh chat's `--goal` strictly to what the user requested; do not expand scope.
+- Never let a handoff summary invent `#ref` ids, git hashes, or file paths; keep factual sections from `trimtok handoff` verbatim.
+
+## Optional 1-Shot Semantic Note (No Tool Loops)
+
+Only when the user explicitly asks to enrich the handoff summary with deeper rationale before switching chats, run `trimtok handoff --last` first (for the deterministic fact spine) and append up to 4 concise bullets in a single pass with zero extra tool calls: `Hard Constraints`, `Decisions & Why`, `Open Questions / Blockers`, and `Next Action (pending user confirmation)`.
