@@ -20,7 +20,7 @@ from typing import Any
 
 from . import ccr
 
-MAX_HANDOFF_BYTES = 4000
+MAX_HANDOFF_BYTES = 4800
 _USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((?:file:///|https?://)[^)]+\)")
 _SECRET_RE = re.compile(
@@ -300,6 +300,21 @@ def _compress_paths(paths: list[str]) -> tuple[str, list[str]]:
     return common, [p[len(common):] if p.startswith(common) else p for p in normed]
 
 
+def _format_compact_names(paths: list[str]) -> list[str]:
+    """Shorten paths to basenames while keeping parent/name whenever basenames collide."""
+    names = [pathlib.Path(p).name for p in paths]
+    counts: dict[str, int] = {}
+    for n in names:
+        low = n.lower()
+        counts[low] = counts.get(low, 0) + 1
+    out: list[str] = []
+    for p, n in zip(paths, names):
+        if counts.get(n.lower(), 0) > 1:
+            parent = pathlib.Path(p).parent.name
+            out.append(f"{parent}/{n}" if parent else n)
+        else:
+            out.append(n)
+    return out
 def _append_unique(items: list[str], value: str, cap: int) -> None:
     """Move or append value to the end of items while enforcing cap."""
     if not value:
@@ -470,6 +485,8 @@ def build_handoff_from_text(
     pending_steps: list[str] = []
     read_files: list[str] = []
     modified_files: list[str] = []
+    read_stats: dict[str, tuple[int, int]] = {}
+    mod_stats: dict[str, tuple[int, int]] = {}
     file_anchors: dict[str, list[str]] = {}
     path_counts: dict[str, tuple[int, int]] = {}
     tool_path_counts: dict[str, tuple[int, int]] = {}
@@ -543,11 +560,23 @@ def build_handoff_from_text(
                 if tname in _READ_TOOLS:
                     p = _extract_path_arg(args)
                     if p:
-                        _append_unique(read_files, p, 40)
+                        _append_unique(read_files, p, 80)
+                        prev = read_stats.get(p, (0, 0))
+                        read_stats[p] = (prev[0] + 1, idx)
+                        s_ln, e_ln = args.get("StartLine"), args.get("EndLine")
+                        if isinstance(s_ln, int) and isinstance(e_ln, int):
+                            cur = file_anchors.setdefault(p, [])
+                            tag = f"L{s_ln}-{e_ln}"
+                            if tag not in cur:
+                                cur.append(tag)
+                            if len(cur) > 3:
+                                del cur[:-3]
                 elif tname in _MOD_TOOLS:
                     p = _extract_path_arg(args)
                     if p:
-                        _append_unique(modified_files, p, 60)
+                        _append_unique(modified_files, p, 80)
+                        prev = mod_stats.get(p, (0, 0))
+                        mod_stats[p] = (prev[0] + 1, idx)
                         anc = _extract_edit_anchors(tname, args)
                         if anc:
                             cur = file_anchors.setdefault(p, [])
@@ -619,8 +648,23 @@ def build_handoff_from_text(
         reverse=True,
     )
     fallback_paths = [k for k, _ in ranked_paths[:12]]
-    mod_all = modified_files[-30:]
-    read_only = [p for p in read_files if p not in modified_files][-8:]
+    # Rank modified and read files by frequency + recency so hot files survive handoff.
+    mod_all = [
+        k for k, _ in sorted(
+            mod_stats.items(),
+            key=lambda kv: (kv[1][0] * 2.0 + (kv[1][1] / total) * 4.0, kv[1][1]),
+            reverse=True,
+        )[:40]
+    ] if mod_stats else modified_files[-40:]
+    mod_set = set(mod_all)
+    read_only = [
+        k for k, _ in sorted(
+            read_stats.items(),
+            key=lambda kv: (kv[1][0] * 2.5 + (kv[1][1] / total) * 3.0, kv[1][1]),
+            reverse=True,
+        )
+        if k not in mod_set
+    ][:32] if read_stats else [p for p in read_files if p not in mod_set][-32:]
 
     live_refs = filter_live_refs(ref_candidates, db_path=db_path)
     fts_terms = [pathlib.Path(p).stem for p in mod_all[-3:]]
@@ -647,19 +691,28 @@ def build_handoff_from_text(
     mod_lines: list[str] = []
     if mod_all:
         mod_root, mod_rels = _compress_paths(mod_all)
+        mod_short = _format_compact_names(mod_all)
         if mod_root:
             mod_lines.append(f"root: `{mod_root}`")
-        recent_cutoff = max(0, len(mod_all) - 10)
-        for i, (full_p, rel_p) in enumerate(zip(mod_all, mod_rels)):
-            if i >= recent_cutoff and file_anchors.get(full_p):
-                mod_lines.append(f"{rel_p} ({','.join(file_anchors[full_p][:2])})")
+        # Top 12 hottest modified files keep relative path + symbols; older ones compact to disambiguated basenames.
+        for i, (full_p, rel_p, short_p) in enumerate(zip(mod_all, mod_rels, mod_short)):
+            label = rel_p if i < 12 else short_p
+            if i < 12 and file_anchors.get(full_p):
+                mod_lines.append(f"{label} ({','.join(file_anchors[full_p][:2])})")
             else:
-                mod_lines.append(rel_p)
+                mod_lines.append(label)
 
     read_line = ""
     if read_only:
-        read_root, read_rels = _compress_paths(read_only)
-        read_line = (f"`{read_root}`: " if read_root else "") + ", ".join(read_rels)
+        read_short = _format_compact_names(read_only)
+        read_bits: list[str] = []
+        for i, (full_p, short_p) in enumerate(zip(read_only, read_short)):
+            anc = file_anchors.get(full_p)
+            if i < 6 and anc:
+                read_bits.append(f"{short_p} ({anc[-1]})")
+            else:
+                read_bits.append(short_p)
+        read_line = ", ".join(read_bits)
 
     # Ordered highest -> lowest retention priority; lower tiers trim/drop before pinned sections.
     tier_blocks: list[tuple[str, str, list[str]]] = [
@@ -672,9 +725,9 @@ def build_handoff_from_text(
         ("P2", "## Git", ([git_hint] if git_hint else [])),
         ("P2", "## Modified Files", mod_lines),
         ("P2", "## Active Files", (fallback_paths if not mod_lines else [])),
-        ("P3", "## Verified Checks (exit 0)", recent_passed),
-        ("P3", "## Key Facts & Decisions", decisions),
-        ("P4", "## Read Files (recent)", ([read_line] if read_line else [])),
+        ("P3", "## Read Files (hot)", ([read_line] if read_line else [])),
+        ("P4", "## Verified Checks (exit 0)", recent_passed),
+        ("P4", "## Key Facts & Decisions", decisions),
         ("P5", "## Recent Requests", dedup_reqs),
     ]
     kept = [(p, t, [it for it in items if it]) for p, t, items in tier_blocks if items]

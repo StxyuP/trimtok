@@ -93,6 +93,19 @@ class HandoffTests(unittest.TestCase):
         self.assertIn("a.py (f), b.py (g)", res["markdown"])
         self.assertNotIn("\\\\", res["markdown"])
 
+    def test_disambiguates_colliding_basenames_and_keeps_hot_read_line_anchor(self) -> None:
+        """Verify duplicate basenames retain parent dir and frequent reads keep line-range hints."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [
+                {"name": "read_file", "args": {"Path": r"C:\repo\pkg_a\SKILL.md", "StartLine": 1, "EndLine": 40}},
+                {"name": "read_file", "args": {"Path": r"C:\repo\pkg_b\SKILL.md", "StartLine": 10, "EndLine": 60}},
+                {"name": "read_file", "args": {"Path": r"C:\repo\pkg_a\SKILL.md", "StartLine": 1, "EndLine": 40}},
+            ]}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), include_git=False)
+        self.assertIn("pkg_a/SKILL.md (L1-40)", res["markdown"])
+        self.assertIn("pkg_b/SKILL.md (L10-60)", res["markdown"])
+
     def test_modified_vs_read_files_with_common_root_and_symbols(self) -> None:
         """Verify modified files keep inline touched symbols and factor shared root prefix."""
         lines = [
@@ -107,7 +120,7 @@ class HandoffTests(unittest.TestCase):
         self.assertIn("root: `C:\\repo\\app\\src\\`", res["markdown"])
         self.assertIn("alpha.py (compute_delta)", res["markdown"])
         self.assertIn("beta.py (StateLedger)", res["markdown"])
-        self.assertIn("## Read Files (recent)", res["markdown"])
+        self.assertIn("## Read Files (hot)", res["markdown"])
         self.assertIn("guide.md", res["markdown"])
 
     def test_drops_urls_and_skips_thai_midword_fragment(self) -> None:
