@@ -552,6 +552,34 @@ fn encode_toon_str_cell(value: &str, prefix: &str) -> String {
     trimtok_core::encode_str_cell_impl(value, prefix)
 }
 
+/// Port of toon_codec `_NAME_RE.match`.
+#[pyfunction]
+#[pyo3(signature = (name))]
+fn is_toon_name(name: &str) -> bool {
+    trimtok_core::is_toon_name_impl(name)
+}
+
+/// Port of toon_codec `_NUM_RE.match` (ASCII-only).
+#[pyfunction]
+#[pyo3(signature = (token))]
+fn is_toon_num(token: &str) -> bool {
+    trimtok_core::is_toon_num_impl(token)
+}
+
+/// Port of toon_codec `_HDR_RE.match`.
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn parse_toon_header(line: &str) -> Option<(String, usize, String)> {
+    trimtok_core::parse_toon_header_impl(line)
+}
+
+/// Port of toon_codec `_PREFIX_RE.match` returning the prefix value.
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn parse_toon_prefix(line: &str) -> Option<String> {
+    trimtok_core::parse_toon_prefix_impl(line)
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -588,5 +616,9 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(split_toon_cells, m)?)?;
     m.add_function(wrap_pyfunction!(split_toon_cells_batch, m)?)?;
     m.add_function(wrap_pyfunction!(encode_toon_str_cell, m)?)?;
+    m.add_function(wrap_pyfunction!(is_toon_name, m)?)?;
+    m.add_function(wrap_pyfunction!(is_toon_num, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_toon_header, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_toon_prefix, m)?)?;
     Ok(())
 }

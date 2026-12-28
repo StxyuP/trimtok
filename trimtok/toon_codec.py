@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from typing import Any
 
 try:
@@ -44,12 +43,6 @@ _MAX_INLINE_JSON_CELL = 120
 _JSON_CELL = "="
 
 _ALIAS = "~/"
-_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
-_HDR_RE = re.compile(r"^@([A-Za-z_][A-Za-z0-9_.]*)\[(\d+)\]\{(.*)\}:$")
-_PREFIX_RE = re.compile(r"^@prefix\((.+?)\)=(.*)$")
-# ASCII-only numeric regex so Unicode superscripts (e.g. "1²") are never misparsed as ints
-_NUM_RE = re.compile(r"^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$", re.ASCII)
-_BAD_RE = re.compile(r'["|\r\n]|^\s|\s$')
 _BAD_FIELD_CHARS = ',{}[]"|\r\n'
 
 
@@ -109,7 +102,7 @@ def _decode_cell(t: str, prefix: str | None) -> Any:
     if c0 in "-.0123456789":
         if (t.isascii() and t.isdigit()) or (c0 == "-" and len(t) > 1 and t[1:].isascii() and t[1:].isdigit()):
             return int(t)
-        if _NUM_RE.match(t):
+        if _FAST.is_toon_num(t):
             return float(t)
         return t
     if prefix is not None and c0 == "~" and t.startswith(_ALIAS):
@@ -169,7 +162,7 @@ def _find_records(data: Any, max_depth: int = 3) -> tuple[list[dict] | None, str
 
     # Fast 1-level path: reject dotted keys (would split on decode) and skip non-uniform arrays
     for k, v in data.items():
-        if isinstance(k, str) and "." not in k and _NAME_RE.match(k) and _is_uniform_records(v):
+        if isinstance(k, str) and "." not in k and _FAST.is_toon_name(k) and _is_uniform_records(v):
             meta = {mk: mv for mk, mv in data.items() if mk != k}
             return v, k, meta
 
@@ -178,7 +171,7 @@ def _find_records(data: Any, max_depth: int = 3) -> tuple[list[dict] | None, str
         if depth > max_depth:
             return None
         for k, v in d.items():
-            if not isinstance(k, str) or "." in k or not _NAME_RE.match(k):
+            if not isinstance(k, str) or "." in k or not _FAST.is_toon_name(k):
                 continue
             cur_path = path + [k]
             if _is_uniform_records(v):
@@ -218,7 +211,7 @@ def _encode_doc(data: Any) -> str | None:
     records, target, meta = _find_records(data)
     if records is None:
         return None
-    if target is not None and not _NAME_RE.match(target):
+    if target is not None and not _FAST.is_toon_name(target):
         return None
 
     fields = list(dict.fromkeys(k for r in records for k in r.keys()))
@@ -274,21 +267,20 @@ def toon_decode(text: str) -> Any:
         # Header directives (@prefix, @meta, @name[N]{...}:) only appear BEFORE data rows
         if fields is None and line[0] == "@":
             if line.startswith("@prefix("):
-                m = _PREFIX_RE.match(line)
-                if not m:
+                parsed_prefix = _FAST.parse_toon_prefix(line)
+                if parsed_prefix is None:
                     raise ValueError("bad prefix line")
-                prefix = m.group(2)
+                prefix = parsed_prefix
                 continue
             if line.startswith("@meta:"):
                 meta = fast_json_loads(line[len("@meta:"):])
                 if not isinstance(meta, dict):
                     raise ValueError("meta must be an object")
                 continue
-            m = _HDR_RE.match(line)
-            if m:
-                name = m.group(1)
-                count = int(m.group(2))
-                fields = m.group(3).split(",")
+            hdr = _FAST.parse_toon_header(line)
+            if hdr is not None:
+                name, count, fields_csv = hdr
+                fields = fields_csv.split(",")
                 if any(not f for f in fields):
                     raise ValueError("bad fields")
                 continue

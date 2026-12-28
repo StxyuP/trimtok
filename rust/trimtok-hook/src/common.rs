@@ -191,11 +191,6 @@ pub fn char_len(s: &str) -> usize {
     s.chars().count()
 }
 
-/// Python `s[:n]` on str = first n code points.
-pub fn char_prefix(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
-}
-
 // ---------------------------------------------------------------------------
 // Environment
 // ---------------------------------------------------------------------------

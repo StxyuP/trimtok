@@ -19,6 +19,53 @@ fn bad_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"["|\r\n]|^\s|\s$"#).expect("BAD_RE"))
 }
 
+fn name_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_.]*$").expect("NAME_RE"))
+}
+
+fn hdr_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^@([A-Za-z_][A-Za-z0-9_.]*)\[([0-9]+)\]\{(.*)\}:$").expect("HDR_RE")
+    })
+}
+
+fn prefix_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^@prefix\((.+?)\)=(.*)$").expect("PREFIX_RE"))
+}
+
+/// Match Python `re.match(r"^...$", s)` which permits a single trailing newline.
+fn strip_trailing_lf(s: &str) -> &str {
+    s.strip_suffix('\n').unwrap_or(s)
+}
+
+/// Return true when `name` matches TOON identifier syntax (`[A-Za-z_][A-Za-z0-9_.]*`).
+pub fn is_toon_name_impl(name: &str) -> bool {
+    name_re().is_match(strip_trailing_lf(name))
+}
+
+/// Return true when `token` matches ASCII-only TOON numeric syntax.
+pub fn is_toon_num_impl(token: &str) -> bool {
+    num_re().is_match(strip_trailing_lf(token))
+}
+
+/// Parse `@name[N]{f1,f2}:` into `(name, count, fields_csv)` or `None`.
+pub fn parse_toon_header_impl(line: &str) -> Option<(String, usize, String)> {
+    let caps = hdr_re().captures(strip_trailing_lf(line))?;
+    let name = caps.get(1)?.as_str().to_string();
+    let count = caps.get(2)?.as_str().parse::<usize>().ok()?;
+    let fields = caps.get(3)?.as_str().to_string();
+    Some((name, count, fields))
+}
+
+/// Parse `@prefix(alias)=value` into `value` or `None`.
+pub fn parse_toon_prefix_impl(line: &str) -> Option<String> {
+    let caps = prefix_re().captures(strip_trailing_lf(line))?;
+    Some(caps.get(2)?.as_str().to_string())
+}
+
 /// Split a TOON row on `|` outside quoted cells, honoring backslash escapes.
 pub fn split_cells_impl(line: &str) -> Result<Vec<String>, TtError> {
     let mut cells: Vec<String> = Vec::new();
@@ -126,5 +173,24 @@ mod tests {
         assert_eq!(encode_str_cell_impl("a|b", ""), "\"a|b\"");
         assert_eq!(encode_str_cell_impl("42", ""), "\"42\"");
         assert_eq!(encode_str_cell_impl("ไทย", ""), "ไทย");
+    }
+
+    #[test]
+    fn validates_names_nums_headers_and_prefixes() {
+        assert!(is_toon_name_impl("data.web_1"));
+        assert!(!is_toon_name_impl("1bad"));
+        assert!(is_toon_name_impl("ok\n"));
+        assert!(is_toon_num_impl("-1.5e+2"));
+        assert!(!is_toon_num_impl("1²"));
+        assert_eq!(
+            parse_toon_header_impl("@rows[3]{a,b,c}:"),
+            Some(("rows".to_string(), 3, "a,b,c".to_string()))
+        );
+        assert_eq!(parse_toon_header_impl("not a header"), None);
+        assert_eq!(
+            parse_toon_prefix_impl("@prefix(~/)=C:\\src\\"),
+            Some("C:\\src\\".to_string())
+        );
+        assert_eq!(parse_toon_prefix_impl("@prefix()=x"), None);
     }
 }

@@ -15,7 +15,10 @@ pub use policy::{
     model_family_of_impl, toon_allowed_for_impl, PolicyDecision,
 };
 pub use prerewrite::rewrite_argv_impl;
-pub use toon::{encode_str_cell_impl, split_cells_batch_impl, split_cells_impl};
+pub use toon::{
+    encode_str_cell_impl, is_toon_name_impl, is_toon_num_impl, parse_toon_header_impl,
+    parse_toon_prefix_impl, split_cells_batch_impl, split_cells_impl,
+};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
