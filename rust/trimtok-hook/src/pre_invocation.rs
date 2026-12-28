@@ -166,10 +166,7 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
     let k_tokens = ctx_tokens / 1000;
     let est_post_compact_k = std::cmp::max(15, (k_tokens as f64 * 0.28) as i64);
     let idle_note = if idle_hit {
-        format!(
-            " (idle ~{}; prompt cache likely cold)",
-            format_duration(idle_secs)
-        )
+        format!(" · idle **~{}** (cold)", format_duration(idle_secs))
     } else {
         String::new()
     };
@@ -189,8 +186,8 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                 reason: Some(&format!("idle_{}s_ctx_{}k", idle_secs as i64, k_tokens)),
             });
             return tip(format!(
-                "> [!TIP] **Trimtok Cache Warmth:** Context is **~{}k tokens** (`{}`) and idle **~{}s** (~{}s left in typical 5m cache TTL). Send your next turn now to keep cache warm, or compact (~{}k → ~{}k):\n```text\n/compact\n```",
-                k_tokens, model_label, idle_secs as i64, rem_s, k_tokens, est_post_compact_k
+                "> [!TIP] **Trimtok Warmth** (`{}`) **~{}k tok** · idle **~{}s** (~{}s left) — `/compact` ~{}k · `/trimtok-handoff` ~1k",
+                model_label, k_tokens, idle_secs as i64, rem_s, est_post_compact_k
             ));
         }
 
@@ -206,11 +203,10 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
             reason: Some(&format!("idle_{}s_ctx_{}k", idle_secs as i64, k_tokens)),
         });
         return tip(format!(
-            "> [!TIP] **Trimtok Cache Guard:** Context is **~{}k tokens** (`{}`) and idle **~{}** (prompt cache likely expired — est. cold rebuild **~{}k uncached tok**). Copy a command below:\n**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n```text\n/trimtok-handoff\n```\n**Keep this thread (~{}k tok):**\n```text\n/compact\n```",
-            k_tokens,
+            "> [!TIP] **Trimtok Cache Cold** (`{}`) **~{}k tok** · idle **~{}** — `/trimtok-handoff` ~1k · `/compact` ~{}k",
             model_label,
-            format_duration(idle_secs),
             k_tokens,
+            format_duration(idle_secs),
             est_post_compact_k
         ));
     }
@@ -228,8 +224,8 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
             reason: Some(&format!("ctx_{}k", crossed / 1000)),
         });
         return tip(format!(
-            "> [!TIP] **Trimtok Context Guard:** Context is **~{}k tokens** (`{}`){}. Copy at your next milestone:\n```text\n/trimtok-handoff\n```",
-            k_tokens, model_label, idle_note
+            "> [!TIP] **Trimtok** (`{}`) **~{}k tok**{} — `/trimtok-handoff` ~1k · `/compact` ~{}k",
+            model_label, k_tokens, idle_note, est_post_compact_k
         ));
     }
 
@@ -254,8 +250,8 @@ pub fn handle(payload: &serde_json::Map<String, Value>) -> Value {
                     ),
                     "metadata": {
                         "user_markdown": format!(
-                            "> [!WARNING] **Trimtok Context Guard:** Context reached **~{}k tokens** (`{}`){}. Copy a command below:\n**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n```text\n/trimtok-handoff\n```\n**Keep this thread:**\n```text\n/compact\n```",
-                            k_tokens, model_label, idle_note
+                            "> [!WARNING] **Trimtok** (`{}`) **~{}k tok**{} — `/trimtok-handoff` ~1k · `/compact` ~{}k",
+                            model_label, k_tokens, idle_note, est_post_compact_k
                         )
                     },
                 }

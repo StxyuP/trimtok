@@ -89,7 +89,7 @@ class TestAgyHooks(unittest.TestCase):
         res = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = res["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
-        self.assertIn("170k tokens", step["metadata"]["user_markdown"])
+        self.assertIn("170k tok", step["metadata"]["user_markdown"])
 
         # Same tier again -> silent {}
         self.assertEqual(pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)}), {})
@@ -103,14 +103,14 @@ class TestAgyHooks(unittest.TestCase):
             prewarn = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = prewarn["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
-        self.assertIn("Cache Warmth", step["metadata"]["user_markdown"])
+        self.assertIn("Trimtok Warmth", step["metadata"]["user_markdown"])
 
         # Idle 6m (360s) at 170k -> cold cache alert (0 model tokens)
         _write_transcript(transcript, 20_000, 150_000, _iso_ago(360))
         cold = pre_inv.handle_pre_invocation({"conversationId": conv_id, "transcriptPath": str(transcript)})
         step = cold["injectSteps"][0]["systemMessage"]
         self.assertEqual(step["systemMessage"], "")
-        self.assertIn("likely expired", step["metadata"]["user_markdown"])
+        self.assertIn("Cache Cold", step["metadata"]["user_markdown"])
 
         # New turn idle 6m within 30m cooldown -> suppressed {}
         _write_transcript(transcript, 20_000, 150_000, _iso_ago(350))

@@ -134,7 +134,7 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
     model_label = model_from_log or model_hint or "current model"
     k_tokens = ctx_tokens // 1000
     est_post_compact_k = max(15, int(k_tokens * 0.28))
-    idle_note = f" (idle ~{_format_duration(idle_secs)}; prompt cache likely cold)" if idle_hit else ""
+    idle_note = f" · idle **~{_format_duration(idle_secs)}** (cold)" if idle_hit else ""
 
     if not crossed:
         if prewarn_hit:
@@ -156,10 +156,9 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                             "systemMessage": "",
                             "metadata": {
                                 "user_markdown": (
-                                    f"> [!TIP] **Trimtok Cache Warmth:** Context is **~{k_tokens}k tokens** "
-                                    f"(`{model_label}`) and idle **~{int(idle_secs)}s** (~{rem_s}s left in typical 5m cache TTL). "
-                                    f"Send your next turn now to keep cache warm, or compact (~{k_tokens}k → ~{est_post_compact_k}k):\n"
-                                    "```text\n/compact\n```"
+                                    f"> [!TIP] **Trimtok Warmth** (`{model_label}`) **~{k_tokens}k tok** · "
+                                    f"idle **~{int(idle_secs)}s** (~{rem_s}s left) — "
+                                    f"`/compact` ~{est_post_compact_k}k · `/trimtok-handoff` ~1k"
                                 )
                             },
                         }
@@ -184,13 +183,9 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                         "systemMessage": "",
                         "metadata": {
                             "user_markdown": (
-                                f"> [!TIP] **Trimtok Cache Guard:** Context is **~{k_tokens}k tokens** (`{model_label}`) "
-                                f"and idle **~{_format_duration(idle_secs)}** (prompt cache likely expired — "
-                                f"est. cold rebuild **~{k_tokens}k uncached tok**). Copy a command below:\n"
-                                "**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n"
-                                "```text\n/trimtok-handoff\n```\n"
-                                f"**Keep this thread (~{est_post_compact_k}k tok):**\n"
-                                "```text\n/compact\n```"
+                                f"> [!TIP] **Trimtok Cache Cold** (`{model_label}`) **~{k_tokens}k tok** · "
+                                f"idle **~{_format_duration(idle_secs)}** — "
+                                f"`/trimtok-handoff` ~1k · `/compact` ~{est_post_compact_k}k"
                             )
                         },
                     }
@@ -216,9 +211,8 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                         "systemMessage": "",
                         "metadata": {
                             "user_markdown": (
-                                f"> [!TIP] **Trimtok Context Guard:** Context is **~{k_tokens}k tokens** (`{model_label}`){idle_note}. "
-                                "Copy at your next milestone:\n"
-                                "```text\n/trimtok-handoff\n```"
+                                f"> [!TIP] **Trimtok** (`{model_label}`) **~{k_tokens}k tok**{idle_note} — "
+                                f"`/trimtok-handoff` ~1k · `/compact` ~{est_post_compact_k}k"
                             )
                         },
                     }
@@ -246,12 +240,8 @@ def handle_pre_invocation(payload: dict[str, Any]) -> dict[str, Any]:
                     ),
                     "metadata": {
                         "user_markdown": (
-                            f"> [!WARNING] **Trimtok Context Guard:** Context reached **~{k_tokens}k tokens** "
-                            f"(`{model_label}`){idle_note}. Copy a command below:\n"
-                            "**Fresh anchored chat (~3.5 KB, keeps `#refs`):**\n"
-                            "```text\n/trimtok-handoff\n```\n"
-                            "**Keep this thread:**\n"
-                            "```text\n/compact\n```"
+                            f"> [!WARNING] **Trimtok** (`{model_label}`) **~{k_tokens}k tok**{idle_note} — "
+                            f"`/trimtok-handoff` ~1k · `/compact` ~{est_post_compact_k}k"
                         )
                     },
                 }

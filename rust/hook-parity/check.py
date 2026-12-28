@@ -161,7 +161,7 @@ def build_corpus() -> list[dict]:
         {
             "name": "preinv-soft-160k",
             "fixtures": [transcript([_row(20_000, 150_000, ago=10.1)])],
-            "steps": [{**_inv("conv-160"), "expect_contains": ["**~170k tokens**"]}],
+            "steps": [{**_inv("conv-160"), "expect_contains": ["**~170k tok**"]}],
         }
     )
     sc.append(
@@ -180,7 +180,7 @@ def build_corpus() -> list[dict]:
         {
             "name": "preinv-hard-360k",
             "fixtures": [transcript([_row(5_000, 360_000, ago=10.1)])],
-            "steps": [{**_inv("conv-360"), "expect_contains": ["~365k tokens"]}],
+            "steps": [{**_inv("conv-360"), "expect_contains": ["~365k tok"]}],
         }
     )
     sc.append(
@@ -205,7 +205,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_inv("conv-prewarn"),
-                    "expect_contains": ["Trimtok Cache Warmth", "idle **~<N>s**", "(~<N>s left"],
+                    "expect_contains": ["Trimtok Warmth", "idle **~<N>s**", "(~<N>s left"],
                     "expect_idle": [270, 29],
                 },
             ],
@@ -265,7 +265,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_inv("conv-cold"),
-                    "expect_contains": ["Trimtok Cache Guard", "likely expired", "**~105k uncached tok**"],
+                    "expect_contains": ["Trimtok Cache Cold", "**~105k tok**", "/compact"],
                 },
             ],
         }
@@ -307,7 +307,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_inv("conv-hard-idle"),
-                    "expect_contains": ["[trimtok context guard]", "idle ~6m; prompt cache likely cold"],
+                    "expect_contains": ["[trimtok context guard]", "idle **~6m** (cold)"],
                 },
             ],
         }
@@ -374,7 +374,7 @@ def build_corpus() -> list[dict]:
             "fixtures": [
                 transcript([_row(12_000, 148_000, ago=10.1)], rel="transcripts/chunks/transcript_full/0001.jsonl")
             ],
-            "steps": [{**_inv("conv-chunk"), "expect_contains": ["**~160k tokens**"]}],
+            "steps": [{**_inv("conv-chunk"), "expect_contains": ["**~160k tok**"]}],
         }
     )
     sc.append(
@@ -390,7 +390,7 @@ def build_corpus() -> list[dict]:
                 {
                     "hook": "pre-invocation",
                     "payload": {"conversationId": "conv-root"},
-                    "expect_contains": ["**~160k tokens**"],
+                    "expect_contains": ["**~160k tok**"],
                 }
             ],
         }
@@ -408,7 +408,7 @@ def build_corpus() -> list[dict]:
                     ]
                 )
             ],
-            "steps": [{**_inv("conv-tail"), "expect_contains": ["**~160k tokens**"]}],
+            "steps": [{**_inv("conv-tail"), "expect_contains": ["**~160k tok**"]}],
         }
     )
     sc.append(
@@ -435,7 +435,7 @@ def build_corpus() -> list[dict]:
             "name": "preinv-idle-tokens-env",
             "env": {"TRIMTOK_AGY_IDLE_TOKENS": "200000"},
             "fixtures": [transcript([_row(20_000, 150_000, ago=360.1)])],
-            "steps": [{**_inv("conv-idle-env"), "expect_contains": ["**~170k tokens**"]}],
+            "steps": [{**_inv("conv-idle-env"), "expect_contains": ["**~170k tok**"]}],
         }
     )
     sc.append(
@@ -458,7 +458,7 @@ def build_corpus() -> list[dict]:
             "steps": [
                 {
                     **_inv("conv-ttl"),
-                    "expect_contains": ["Trimtok Cache Warmth", "(~<N>s left"],
+                    "expect_contains": ["Trimtok Warmth", "(~<N>s left"],
                     "expect_idle": [60, 39],
                 },
             ],
@@ -481,7 +481,7 @@ def build_corpus() -> list[dict]:
                     "seen_searches": {},
                 },
             },
-            "steps": [{**_inv("conv-ttl-cold"), "expect_contains": ["Trimtok Cache Guard", "idle **~2m**"]}],
+            "steps": [{**_inv("conv-ttl-cold"), "expect_contains": ["Trimtok Cache Cold", "idle **~2m**"]}],
         }
     )
     sc.append(
@@ -528,7 +528,7 @@ def build_corpus() -> list[dict]:
                     ]
                 )
             ],
-            "steps": [{**_inv("conv-broken"), "expect_contains": ["**~165k tokens**"]}],
+            "steps": [{**_inv("conv-broken"), "expect_contains": ["**~165k tok**"]}],
         }
     )
     sc.append(
