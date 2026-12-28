@@ -257,7 +257,13 @@ fn resolve_exe(name: &str) -> Option<PathBuf> {
 /// Tokenize a simple quote-delimited command line without shell expansion.
 fn try_native_argv(raw_cmd: &str) -> Option<Vec<String>> {
     let cmd = raw_cmd.trim();
-    if cmd.is_empty() || shell_meta_re().is_match(cmd) {
+    // Fall back to PowerShell/sh for escaped quotes or backticks so inline strings keep exact quoting.
+    if cmd.is_empty()
+        || shell_meta_re().is_match(cmd)
+        || cmd.contains('`')
+        || cmd.contains("\\\"")
+        || cmd.contains("\\'")
+    {
         return None;
     }
     let mut tokens = Vec::new();
@@ -505,5 +511,7 @@ mod tests {
     #[test]
     fn rejects_shell_metacharacters_from_native_argv() {
         assert!(try_native_argv("pytest -q | Select-Object -First 5").is_none());
+        assert!(try_native_argv(r#"python -c "print(\"hi\")""#).is_none());
+        assert!(try_native_argv("python -c \"print(`$x)\"").is_none());
     }
 }
