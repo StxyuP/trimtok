@@ -407,6 +407,58 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(warn_chk["status"], "warn")
         self.assertIn("duplicate legacy trimtok-agy", warn_chk["detail"])
 
+    def test_read_gate_logs_ccr_hash_and_caps_single_line_before(self) -> None:
+        """Verify lockfile_gate logs its CCR ref and single_line_guard caps before at 46,080 bytes."""
+        import agy_pre_read_gate as gate
+
+        lock = self.root / "yarn.lock"
+        lock.write_text("\n".join(f'pkg-{i}@1.0.{i}: "sha"' for i in range(400)), encoding="utf-8")
+        gate.handle_pre_read({"conversationId": "conv-h1", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(lock)}}})
+
+        huge = self.root / "huge.json"
+        huge.write_text('{"x":"' + ("a" * 60_000) + '"}\n', encoding="utf-8")
+        gate.handle_pre_read({"conversationId": "conv-h2", "stepIdx": 1, "toolCall": {"name": "read_file", "args": {"Path": str(huge)}}})
+
+        usage_file = self.root / ".trimtok" / "usage.jsonl"
+        rows = [json.loads(ln) for ln in usage_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        lock_row = next(r for r in rows if r.get("kind") == "lockfile_gate")
+        spill_row = next(r for r in rows if r.get("kind") == "single_line_guard")
+        self.assertTrue(str(lock_row.get("hash") or "").startswith("#c"))
+        self.assertTrue(str(spill_row.get("hash") or "").startswith("#c"))
+        self.assertEqual(spill_row["before"], 46_080)
+
+    def test_log_fast_records_ansi_strip_savings(self) -> None:
+        """Verify _log_fast reports gate=ok/ansi_strip when normalization shrunk raw output."""
+        import agy_run_compressed as runner
+
+        runner.DATA_DIR = self.root / ".trimtok"
+        runner.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        runner._log_fast("python", 180_000, 1.2, after=2_000)
+        runner._log_fast("python", 500, 0.1, after=500)
+        rows = [json.loads(ln) for ln in (runner.DATA_DIR / "usage.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual(rows[0]["gate"], "ok")
+        self.assertEqual(rows[0]["reason"], "ansi_strip")
+        self.assertEqual(rows[0]["after"], 2_000)
+        self.assertEqual(rows[0]["saved"], 178_000)
+        self.assertEqual(rows[1]["gate"], "passthrough_small")
+        self.assertEqual(rows[1]["reason"], "below_min_chars")
+
+    def test_wrapper_script_preserves_cmdlet_failure_after_native_ok(self) -> None:
+        """Verify the PowerShell wrapper resets LASTEXITCODE and checks $? before LASTEXITCODE."""
+        import agy_pre_tool_use as pre_tool
+
+        if os.name != "nt":
+            self.skipTest("PowerShell wrapper check is Windows-only")
+        script = pre_tool._write_script("python -c \"print('ok')\"; Get-Content C:\\no_such_file_xyz")
+        try:
+            body = script.read_text(encoding="utf-8")
+            self.assertIn("$global:LASTEXITCODE = $null", body)
+            self.assertIn("$__tt_ok = $?", body)
+            self.assertLess(body.index("$__tt_ok = $?"), body.index("$__tt_code = 0"))
+            self.assertLess(body.index("if (-not $__tt_ok)"), body.index("elseif ($LASTEXITCODE -ne $null)"))
+        finally:
+            script.unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

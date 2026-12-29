@@ -466,6 +466,7 @@ def log_agy_event(
     kind: str | None = None,
     shape: str = "meta",
     reason: str | None = None,
+    ref: str = "",
 ) -> None:
     """Append a zero-import JSONL telemetry row to Trimtok's usage.jsonl."""
     try:
@@ -480,7 +481,7 @@ def log_agy_event(
             "before": before,
             "after": after,
             "saved": max(0, before - after),
-            "hash": "",
+            "hash": ref,
             "reason": reason,
             "ms": round(ms, 2),
             "ts": int(time.time()),

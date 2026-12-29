@@ -201,21 +201,23 @@ def _command_name(script_text: str, raw_cmd: str = "") -> str:
     return candidates[-1] if candidates else "powershell"
 
 
-def _log_fast(command: str, before: int, ms: float) -> None:
-    """Zero-import telemetry write for passthrough_small (avoids ~550ms trimtok import)."""
+def _log_fast(command: str, before: int, ms: float, after: int | None = None) -> None:
+    """Zero-import telemetry write for small/ANSI-stripped outputs (avoids ~550ms trimtok import)."""
     try:
+        eff_after = before if after is None else max(0, min(before, after))
+        did_strip = eff_after < before
         row = {
             "hook": "terminal",
             "surface": "agy-hook",
             "cmd": command,
             "kind": None,
             "shape": "mixed",
-            "gate": "passthrough_small",
+            "gate": "ok" if did_strip else "passthrough_small",
             "before": before,
-            "after": before,
-            "saved": 0,
+            "after": eff_after,
+            "saved": max(0, before - eff_after),
             "hash": "",
-            "reason": "below_min_chars",
+            "reason": "ansi_strip" if did_strip else "below_min_chars",
             "ms": round(ms, 2),
             "ts": int(time.time()),
             "version": _plugin_version(),
@@ -386,7 +388,7 @@ def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
             compressed += "\n"
         sys.stdout.write(compressed)
         sys.stdout.flush()
-        _log_fast(command, len(raw_combined), compress_ms)
+        _log_fast(command, len(raw_combined), compress_ms, after=len(combined))
         return int(returncode or 0)
     ccr_put = None
     ccr_ref = ""
@@ -404,7 +406,8 @@ def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
                 exit_code=returncode,
             )
             if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
-                ref = ccr.put(raw_combined)
+                # Hash normalized `combined` so core.py's internal _ccr_put(output) deduplicates instead of double-writing.
+                ref = ccr.put(combined)
                 digest = stats.get("digest")
                 if ref and digest:
                     ccr_ref = str(ref)
@@ -416,7 +419,7 @@ def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
         compressed = combined
     compressed, ccr_ref, capped = _cap_inline_utf8(
         compressed,
-        raw_combined,
+        combined,
         MAX_INLINE_BYTES,
         ccr_put,
         existing_ref=ccr_ref,

@@ -349,6 +349,15 @@ def _build_lockfile_reason(path: pathlib.Path, text: str, lines: list[str]) -> s
     )
 
 
+def _extract_ccr_ref(reason: str) -> str:
+    """Extract the trailing `CCR ref: #...` token from a read-gate denial message."""
+    marker = "CCR ref: "
+    idx = reason.rfind(marker)
+    if idx < 0:
+        return ""
+    return reason[idx + len(marker) :].strip().split()[0] if reason[idx + len(marker) :].strip() else ""
+
+
 def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate a PreToolUse read_file/view_file call and return allow or deny."""
     allow: dict[str, Any] = {"decision": "allow"}
@@ -455,6 +464,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                 ms=(time.perf_counter() - started) * 1000.0,
                 kind="lockfile_gate",
                 shape="lockfile",
+                ref=_extract_ccr_ref(reason),
             )
             return {"decision": "deny", "reason": reason}
 
@@ -497,11 +507,13 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                 hook="tool",
                 cmd="read_file",
                 gate="ok",
-                before=max_line_bytes,
+                # read_file caps a single read window at 46,080 bytes; do not inflate savings past that.
+                before=min(max_line_bytes, 46_080),
                 after=len(reason),
                 ms=(time.perf_counter() - started) * 1000.0,
                 kind="single_line_guard",
                 shape="dense",
+                ref=ref,
             )
             return {"decision": "deny", "reason": reason}
 
@@ -623,6 +635,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                         ms=(time.perf_counter() - started) * 1000.0,
                         kind="file_skeleton",
                         shape="code" if ext in CODE_EXTS else "structured",
+                        ref=_extract_ccr_ref(reason),
                     )
                     return {"decision": "deny", "reason": reason}
 

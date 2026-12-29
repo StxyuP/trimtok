@@ -469,17 +469,24 @@ pub fn main_run(args: &[String]) -> i32 {
     if char_len(&normalized) < min_chars && !exceeds_cap {
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         let cmd_name = command_name(&script_text, &raw_cmd);
+        let before_chars = char_len(&raw_combined) as i64;
+        let after_chars = char_len(&normalized) as i64;
+        let (gate, reason) = if after_chars < before_chars {
+            ("ok", Some("ansi_strip"))
+        } else {
+            ("passthrough_small", Some("below_min_chars"))
+        };
         write_stdout_line(&normalized);
         log_agy_event(&AgyEvent {
             hook: "terminal",
             cmd: &cmd_name,
-            gate: "passthrough_small",
-            before: char_len(&raw_combined) as i64,
-            after: char_len(&raw_combined) as i64,
+            gate,
+            before: before_chars,
+            after: after_chars,
             ms,
             kind: None,
             shape: "mixed",
-            reason: Some("below_min_chars"),
+            reason,
         });
         cleanup_script(&script);
         return exit_code;

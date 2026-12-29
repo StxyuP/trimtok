@@ -159,10 +159,12 @@ def _write_script(command: str, *, session_id: str = "", transcript_path: str = 
         body = (
             f"# __tt_meta__ {meta}\n"
             "$ErrorActionPreference = 'Continue'\n"
+            "$global:LASTEXITCODE = $null\n"
             f"{command}\n"
+            "$__tt_ok = $?\n"
             "$__tt_code = 0\n"
-            "if ($LASTEXITCODE -ne $null) { $__tt_code = $LASTEXITCODE }\n"
-            "elseif (-not $?) { $__tt_code = 1 }\n"
+            "if (-not $__tt_ok) { $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } else { 1 } }\n"
+            "elseif ($LASTEXITCODE -ne $null) { $__tt_code = $LASTEXITCODE }\n"
             "exit $__tt_code\n"
         )
         path = _script_dir() / f"{stamp}.ps1"
