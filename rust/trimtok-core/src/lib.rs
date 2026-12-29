@@ -2871,6 +2871,26 @@ pub fn fold_templates_impl(
     Ok((out, hidden, big.len() as i64))
 }
 
+/// Collapse runs of ASCII space/tab to one space for fuzzy table-row similarity checks.
+/// Without this, column-padded tables like PowerShell `Format-Table` look >0.85 similar
+/// purely from padding spaces and fold distinct directory/file names as `[repeated Nx]`.
+fn collapse_ws(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_ws = false;
+    for ch in s.chars() {
+        if ch == ' ' || ch == '\t' {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    out
+}
+
 /// Port of core._fold_repeats (Phase 2c).
 pub fn fold_repeats_impl(
     flagged: &[(String, bool)],
@@ -2878,9 +2898,11 @@ pub fn fold_repeats_impl(
 ) -> Result<(Vec<(String, bool)>, i64), TtError> {
     let n = flagged.len();
     let mut norms_all: Vec<String> = Vec::new();
+    let mut cnorms_all: Vec<String> = Vec::new();
     if n > 0 {
         deadline_tick(deadline)?;
         norms_all = flagged.iter().map(|(l, _)| normalize_line(l)).collect();
+        cnorms_all = norms_all.iter().map(|l| collapse_ws(l)).collect();
     }
     let mut out: Vec<(String, bool)> = Vec::with_capacity(n);
     let mut hidden = 0i64;
@@ -2910,9 +2932,10 @@ pub fn fold_repeats_impl(
             continue;
         }
         let norm = &norms_all[i];
+        let cnorm = &cnorms_all[i];
+        let cnorm_len = char_len(cnorm);
+        let short_norm = cnorm_len < 200;
         let mut j = i + 1;
-        let norm_len = char_len(norm);
-        let short_norm = norm_len < 200;
         while j < n && !flagged[j].1 {
             if (j & 511) == 0 {
                 deadline_tick(deadline)?;
@@ -2934,16 +2957,17 @@ pub fn fold_repeats_impl(
                 j += 1;
                 continue;
             }
-            let other_len = char_len(other_norm);
+            let other_cnorm = &cnorms_all[j];
+            let other_len = char_len(other_cnorm);
             if !short_norm || other_len >= 200 {
                 break;
             }
             // Two exact lower bounds (length gap, character multiset) skip the
             // O(n*m) Levenshtein whenever the pair cannot reach 0.85 anyway.
-            if lev_cannot_reach_085(norm, other_norm, norm_len, other_len) {
+            if lev_cannot_reach_085(cnorm, other_cnorm, cnorm_len, other_len) {
                 break;
             }
-            let sim = lev_normalized_similarity(norm, other_norm);
+            let sim = lev_normalized_similarity(cnorm, other_cnorm);
             if sim < 0.85 {
                 break;
             }

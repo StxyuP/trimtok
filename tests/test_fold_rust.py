@@ -51,3 +51,32 @@ def test_core_wrappers_delegate_to_rust() -> None:
     out, hidden = core._fold_repeats(flagged)
     assert out[1] == ("[repeated 3x]", False)
     assert hidden == 3
+
+
+def test_fold_repeats_does_not_collapse_padded_table_rows() -> None:
+    """Column-padded Format-Table rows with distinct names must not fold via padding spaces."""
+    rows = [
+        ("assets                                         True", False),
+        ("docs                                           True", False),
+        ("eval                                           True", False),
+        ("rust                                           True", False),
+        ("scripts                                        True", False),
+        ("tests                                          True", False),
+        ("trimtok                                        True", False),
+    ]
+    out, hidden = core._fold_repeats(rows)
+    assert hidden == 0
+    assert out == rows
+
+
+def test_fold_repeats_still_folds_near_identical_log_lines() -> None:
+    """Real repeated log lines (without fake table padding) still fold cleanly."""
+    rows = [
+        ("Processing record id=1001 status=pending retries=0", False),
+        ("Processing record id=1002 status=pending retries=0", False),
+        ("Processing record id=1003 status=pending retries=0", False),
+        ("Processing record id=1004 status=pending retries=0", False),
+    ]
+    out, hidden = core._fold_repeats(rows)
+    assert hidden == 3
+    assert out[1] == ("[repeated 3x]", False)
