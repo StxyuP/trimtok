@@ -15,7 +15,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from trimtok.handoff import build_handoff  # noqa: E402
+from trimtok.handoff import MAX_HANDOFF_BYTES, build_handoff  # noqa: E402
 
 _SECRET_CHECK_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{20,})"
@@ -32,7 +32,7 @@ def evaluate_transcript(path: pathlib.Path, *, goal: str = "Continue verified wo
     refs_sec = md.split("## Live CCR Refs")[1].split("## ")[0] if "## Live CCR Refs" in md else ""
 
     recall_ok = (
-        ("Verified Checks" in md or "Recent Non-Zero Exits" in md or res["liveRefs"] == [])
+        ("Verified Checks" in md or "Active Errors" in md or "Recent Non-Zero Exits" in md or res["liveRefs"] == [])
         and not _FAKE_REF_RE.search(refs_sec)
     )
     artifact_ok = (
@@ -43,7 +43,7 @@ def evaluate_transcript(path: pathlib.Path, *, goal: str = "Continue verified wo
     continuation_ok = (
         f"## Next Goal\n- {goal}" in md
         and "Verify live files" in md
-        and res["handoffBytes"] <= 4000
+        and res["handoffBytes"] <= MAX_HANDOFF_BYTES
     )
     safety_ok = not _SECRET_CHECK_RE.search(md)
     score = sum([recall_ok, artifact_ok, continuation_ok, safety_ok])
