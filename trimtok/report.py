@@ -217,6 +217,7 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         avg_ms = total_ms / max(len(terminal_rows), 1)
         retrieve_rows = [r for r in rows if r.get("hook") == "retrieve"]
         hits = sum(1 for r in retrieve_rows if r.get("hit"))
+        followup_rows = [r for r in rows if r.get("hook") == "retrieve_out"]
         exec_rows = [r for r in rows if r.get("hook") == "exec"]
         exec_ok = sum(1 for r in exec_rows if r.get("ok"))
         exec_queried = sum(_safe_int(r.get("payload_bytes")) for r in exec_rows if r.get("ok"))
@@ -228,6 +229,9 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         out.append(f"  total: {total_before:,} -> {total_after:,} chars ({overall_pct:.1f}% saved, {total_saved:,} chars)")
         out.append(f"  avg latency: {avg_ms:.1f}ms per transform")
         out.append(f"  retrieve: {hits}/{len(retrieve_rows)} hits")
+        if followup_rows:
+            fu_chars = sum(_safe_int(r.get("after") or r.get("before")) for r in followup_rows)
+            out.append(f"  followups: {len(followup_rows)} ({fu_chars:,} chars re-read)")
         rerun_rows = [r for r in rows if r.get("rerun_after_fold")]
         if rerun_rows:
             # A fold the model answered by repeating the identical call. Each one
@@ -276,6 +280,14 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
             gates[g] = gates.get(g, 0) + 1
         out.append("")
         out.append("  gates: " + ", ".join(f"{k}={v}" for k, v in sorted(gates.items(), key=lambda kv: -kv[1])))
+        other_gates: dict = {}
+        for r in rows:
+            if r.get("hook") in ("terminal", "tool"):
+                continue
+            g = str(r.get("gate") or "?")
+            other_gates[g] = other_gates.get(g, 0) + 1
+        if other_gates:
+            out.append("  other gates: " + ", ".join(f"{k}={v}" for k, v in sorted(other_gates.items(), key=lambda kv: -kv[1])))
 
         # Fixed overhead: trimtok's own cost, and when savings paid for it.
         try:

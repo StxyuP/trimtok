@@ -61,6 +61,22 @@ class GainSectionsTest(unittest.TestCase):
         empty.write_text("", encoding="utf-8")
         self.assertIn("no usage logged", gain_summary(empty))
 
+    def test_other_gates_and_followups_reported(self) -> None:
+        extra = Path(self.tmp.name) / "extra.jsonl"
+        rows = [
+            _row(before=10_000, after=2_000, saved=8_000),
+            {"ts": 1_800_000_001.0, "hook": "pre_invocation", "gate": "nudge", "cmd": "ctx_soft_tip"},
+            {"ts": 1_800_000_002.0, "hook": "write_file", "gate": "ask", "cmd": "prefix_guard"},
+            {"ts": 1_800_000_003.0, "hook": "retrieve_out", "gate": "followup", "before": 4000, "after": 4000},
+        ]
+        extra.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        out = gain_summary(extra)
+        self.assertIn("other gates:", out)
+        self.assertIn("nudge=1", out)
+        self.assertIn("ask=1", out)
+        self.assertIn("followup=1", out)
+        self.assertIn("followups: 1 (4,000 chars re-read)", out)
+
 
 class TelemetryFlagTest(unittest.TestCase):
     """The `surrogate cleans` counter is only real if the flag is actually logged."""
