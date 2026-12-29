@@ -81,9 +81,13 @@ def shave_tiered(text: str, meta: dict[str, Any] | None = None) -> tuple[str, di
                 continue
             if _WEB_NOISE_RE.search(content):
                 continue
-            # Strip URL targets from inline markdown links outside code fences only
-            debloated = _LINK_DEBLOAT_RE.sub(r"\1", content)
-            filtered_lines.append(f"{pfx}{debloated}" if pfx else debloated)
+            # Strip URL targets from inline markdown links only on un-numbered lines outside fences
+            # so numbered lines stay 100% patch-safe for exact edits.
+            if pfx:
+                filtered_lines.append(line)
+            else:
+                debloated = _LINK_DEBLOAT_RE.sub(r"\1", content)
+                filtered_lines.append(debloated)
         interim_text = "\n".join(filtered_lines)
 
         if len(interim_text) >= 2000:
