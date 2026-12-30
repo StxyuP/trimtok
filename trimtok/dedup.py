@@ -916,6 +916,8 @@ def compress_tool_result(
     level: str = "",
     policy_enabled: bool = True,
     max_lines: int = 120,
+    cwd: str = "",
+    spill_enabled: bool | None = None,
 ) -> tuple[str, dict]:
     """Full v2+v4 pipeline on one tool result (scoped search + TOON + AST code skeletonizer). Never raises."""
     t0 = time.perf_counter()
@@ -1009,6 +1011,7 @@ def compress_tool_result(
                         command, inner_text, min_chars=min_chars, max_lines=max_lines,
                         session_id=session_id, deadline=deadline,
                         level=level, pressure=pressure, exit_code=_code,
+                        cwd=cwd, spill_enabled=spill_enabled,
                     )
                 except Exception:
                     new_inner, inner_stats = inner_text, {"gate": "error"}
@@ -1241,11 +1244,33 @@ def compress_tool_result(
         _top = max(_stage_saved, key=lambda k: _stage_saved[k])
         # Deferred store (was a pre-put at function head): only a shipped fold
         # writes CCR, so reverted outcomes stop paying a SQLite write + seal.
+        _use_spill = (
+            spill_enabled is True
+            or (
+                spill_enabled is None
+                and os.environ.get("TRIMTOK_SPILL", "").strip().lower() in ("1", "true", "yes")
+            )
+        )
+        spill_meta: dict[str, Any] | None = None
+        if _use_spill and not is_lossless_only and len(new_result) < len(result):
+            try:
+                from .spill import write_spill as _write_spill
+            except (ImportError, ValueError):
+                from trimtok.spill import write_spill as _write_spill  # type: ignore
+            try:
+                _sm = _write_spill(result, label=tool_name or "tool", cwd=cwd or None, check_secret=True)
+                if _sm is not None:
+                    _cand_sp = f"{new_result}\n{_sm['footer']}"
+                    if len(_cand_sp) < len(result):
+                        new_result = _cand_sp
+                        spill_meta = _sm
+            except Exception:
+                pass
         try:
             _ccr_put(result)
         except Exception:
             pass
-        return new_result, {
+        _out_stats = {
             "gate": "ok", "digest": digest,
             # Name the winning stage: an unnamed kind made this lane (24% of all
             # tokens) unattributable in telemetry, readable only from 9 counters.
@@ -1266,6 +1291,11 @@ def compress_tool_result(
             "skeleton_saved": sk_saved,
             "ms": (time.perf_counter() - t0) * 1000,
         }
+        if spill_meta is not None:
+            _out_stats["spill_path"] = spill_meta["path"]
+            _out_stats["spill_sha256"] = spill_meta["sha256"]
+            _out_stats["spill_footer"] = spill_meta["footer"]
+        return new_result, _out_stats
     except TimeoutError:
         return result, {"gate": "passthrough_timeout", "reason": "deadline",
                         "ms": (time.perf_counter() - t0) * 1000}

@@ -47,7 +47,7 @@ class Policy:
 
 
 def looks_secret(text: str, head_chars: int = 4096) -> str:
-    """Return the matching secret shape name via Rust `trimtok_fast`, or '' when clean."""
+    """Return the matching secret shape name via Rust `trimtok_fast` (full linear scan), or '' when clean."""
     if not isinstance(text, str) or not text:
         return ""
     return _FAST.looks_secret(text, head_chars)

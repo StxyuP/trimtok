@@ -99,9 +99,9 @@ def run_ccr_exec(
     max_out: int = 4000,
 ) -> tuple[str, bool]:
     """Execute a recipe or Python snippet against a stored CCR `#ref` via `exec_lane`."""
-    if not isinstance(ref, str) or not ref.strip().startswith("#"):
-        return "invalid input: 'ref' must be a non-empty CCR ref starting with '#' (e.g. '#c1')", True
-    ref_clean = ref.strip()
+    if not isinstance(ref, str) or not ref.strip():
+        return "invalid input: 'ref' must be a non-empty CCR ref (e.g. '#c1' or 'c1')", True
+    ref_clean = "#" + ref.strip().lstrip("#")
     recipe_name = recipe.strip().lower() if isinstance(recipe, str) and recipe.strip() else ""
     custom_code = code if isinstance(code, str) and code.strip() else ""
 

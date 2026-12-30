@@ -2516,13 +2516,15 @@ pub fn group_search_hits_impl(
 /// `policy._SECRET_VALUE_RES` — the seven inline secret shapes in the exact
 /// Python order. These strings are also what `looks_secret` returns on a hit
 /// (`rx.pattern[:24]`), so they are kept verbatim.
-pub const SECRET_PATTERNS: [&str; 7] = [
+pub const SECRET_PATTERNS: [&str; 9] = [
     r"\bAKIA[0-9A-Z]{16}\b",
     r"\bgh[pousr]_[A-Za-z0-9]{20,}\b",
     r"\bsk-[A-Za-z0-9_-]{20,}\b",
     r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.",
+    r"\bAIza[0-9A-Za-z_-]{20,}\b",
+    r"\bBearer\s+[A-Za-z0-9\-._~+/=]{20,}",
     r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*\S{8,}",
 ];
 
@@ -2562,23 +2564,28 @@ pub fn secret_shapes() -> &'static [SecretShape] {
             alt = SECRET_PASSWORD_ALT,
             sp = PY_SPACE
         );
-        let cores: [String; 7] = [
+        let bearer = format!(r"Bearer[{sp}]+[A-Za-z0-9\-._~+/=]{{20,}}", sp = PY_SPACE);
+        let cores: [String; 9] = [
             r"AKIA[0-9A-Z]{16}".to_string(),
             r"gh[pousr]_[A-Za-z0-9]{20,}".to_string(),
             r"sk-[A-Za-z0-9_-]{20,}".to_string(),
             r"xox[baprs]-[A-Za-z0-9-]{10,}".to_string(),
             r"-----BEGIN [A-Z ]*PRIVATE KEY-----".to_string(),
             r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.".to_string(),
+            r"AIza[0-9A-Za-z_-]{20,}".to_string(),
+            bearer,
             pw,
         ];
         // (leading \b, trailing \b, shortest valid match length in chars)
-        let flags: [(bool, bool, usize); 7] = [
+        let flags: [(bool, bool, usize); 9] = [
             (true, true, 20), // AKIA + 16
             (true, true, 24), // gh[pousr]_ + 20
             (true, true, 23), // sk- + 20
             (true, true, 15), // xox[baprs]- (5) + 10
             (false, false, 0),
             (true, false, 0),
+            (true, true, 24), // AIza + 20
+            (true, false, 0), // Bearer + whitespace + 20
             (true, false, 0),
         ];
         cores
@@ -2657,23 +2664,10 @@ pub fn char_byte_offsets(text: &str, targets: &[usize]) -> Vec<usize> {
     out
 }
 
-/// `policy.looks_secret`'s scan window: whole text up to `4 * head_chars`,
-/// otherwise head + "\n" + middle + "\n" + tail (all in code points).
-pub fn secret_window(text: &str, head_chars: usize) -> std::borrow::Cow<'_, str> {
-    let n = text.chars().count();
-    if n <= head_chars.saturating_mul(4) {
-        return std::borrow::Cow::Borrowed(text);
-    }
-    let mid = n / 2;
-    let half = head_chars / 2;
-    let tail_start = if head_chars == 0 { 0 } else { n - head_chars };
-    let offs = char_byte_offsets(text, &[head_chars, mid - half, mid + half, tail_start]);
-    std::borrow::Cow::Owned(format!(
-        "{}\n{}\n{}",
-        &text[..offs[0]],
-        &text[offs[1]..offs[2]],
-        &text[offs[3]..]
-    ))
+/// `policy.looks_secret`'s scan window: full linear scan so secrets buried
+/// past 16 KB / 512 KB middle bands are never missed.
+pub fn secret_window(text: &str, _head_chars: usize) -> std::borrow::Cow<'_, str> {
+    std::borrow::Cow::Borrowed(text)
 }
 
 pub fn looks_secret_str(text: &str, head_chars: usize) -> String {
@@ -3082,5 +3076,20 @@ mod prefilter_tests {
         let c = "2026-12-17 INFO request 1 handled in 12 ms";
         let d = "2026-12-17 INFO request 2 handled in 12 ms";
         assert!(!lev_cannot_reach_085(c, d, char_len(c), char_len(d)));
+    }
+
+    #[test]
+    fn secret_scan_catches_aiza_and_bearer() {
+        assert!(!looks_secret_str("key=AIzaSyDummyKey1234567890abcdef", 4096).is_empty());
+        assert!(!looks_secret_str("Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", 4096).is_empty());
+        assert!(looks_secret_str("normal log line without credentials", 4096).is_empty());
+    }
+
+    #[test]
+    fn secret_scan_full_text_past_600kb() {
+        let mut payload = "x".repeat(600_000);
+        payload.push_str("\nAIzaSyHiddenMiddleBandKey9876543210\n");
+        payload.push_str(&"y".repeat(100_000));
+        assert!(!looks_secret_str(&payload, 4096).is_empty());
     }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import pathlib
 import re
 import threading
@@ -93,14 +94,38 @@ except Exception:
 _PROGRESS_RE = re.compile(
     r"^\s*(?:[⠁⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒]|[-/\\|]\s*(?:$|\d+%)|(?:\d{1,3}%|\[\s*\d+/\d+\]))"
 )
+_PROGRESS_FIRST_CHARS = frozenset("⠁⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒-/\\|0123456789[")
 _NOISE_LINE_RE = re.compile(
     r"(?i)^\s*(?:npm notice\b|[^\n]{0,200}\bdeprecated\b|"
     r"[^\n]{0,120}\baudit\b[^\n]{0,80}\bvulnerabilities?\s*\([^\n]{0,80}\)|"
     r"[^\n]{0,120}\bup to date\b|[^\n]{0,120}\balready (?:satisfied|installed)\b|"
     r"Collecting\s+|Downloading\s+|Using cached\s+)"
 )
+_NOISE_NEEDLES = (
+    "deprecated",
+    "audit",
+    "up to date",
+    "already ",
+    "npm notice",
+    "collecting",
+    "downloading",
+    "using cached",
+)
 _HEAD_KEEP = 2
 _TAIL_KEEP = 2
+
+
+def _is_progress_or_noise(ln: str) -> bool:
+    """Fast-prefiltered equivalent of _PROGRESS_RE.match(ln) or _NOISE_LINE_RE.match(ln)."""
+    s = ln.lstrip()
+    if not s:
+        return False
+    if s[0] in _PROGRESS_FIRST_CHARS and _PROGRESS_RE.match(s):
+        return True
+    low = s[:260].lower()
+    if any(n in low for n in _NOISE_NEEDLES) and _NOISE_LINE_RE.match(s):
+        return True
+    return False
 
 
 # Prefix-strip patterns now live in the Rust extension (t12): _normalize_line
@@ -433,8 +458,9 @@ def _fold_wide_lines(
     # Leave 1-4 line giant blobs (>=8KB) to the dedicated pointer_large tier.
     if len(lines) <= 4 and len(text) >= 8192:
         return text, 0
-    folded_chars = 0
-    out: list[str] = []
+    cand_idx: list[int] = []
+    cand_lines: list[str] = []
+    cand_mids: list[str] = []
     for idx, ln in enumerate(lines):
         if deadline is not None and (idx & 255) == 0:
             deadline.check()
@@ -442,22 +468,35 @@ def _fold_wide_lines(
             len(ln) < _WIDE_LINE_MIN
             or ln.startswith(("[tt:", "[@#", _KEEP_PREFIX))
         ):
-            out.append(ln)
             continue
         mid = ln[_WIDE_LINE_HEAD:-_WIDE_LINE_TAIL]
         if len(mid) < _WIDE_LINE_MIN_OMIT:
-            out.append(ln)
             continue
-        # Never hide a fault signal that occurs inside the omitted middle slice.
-        if is_important(ln) and is_important(mid):
-            out.append(ln)
+        cand_idx.append(idx)
+        cand_lines.append(ln)
+        cand_mids.append(mid)
+    if not cand_idx:
+        return text, 0
+    # Batch Rust FFI check instead of per-line is_important calls (eliminates ~2,300 FFI round-trips).
+    ln_faults = _fault_batch(cand_lines)
+    mid_check_pos = [i for i, f in enumerate(ln_faults) if f]
+    mid_fault_set: set[int] = set()
+    if mid_check_pos:
+        mid_faults = _fault_batch([cand_mids[i] for i in mid_check_pos])
+        for pos, mf in zip(mid_check_pos, mid_faults):
+            if mf or cand_mids[pos].startswith(_KEEP_PREFIX):
+                mid_fault_set.add(pos)
+    folded_chars = 0
+    out = list(lines)
+    for pos, idx in enumerate(cand_idx):
+        if pos in mid_fault_set:
             continue
+        ln = cand_lines[pos]
+        mid = cand_mids[pos]
         stub = f"{ln[:_WIDE_LINE_HEAD]} [... {len(mid)} chars in #{digest} ...] {ln[-_WIDE_LINE_TAIL:]}"
         if len(stub) < len(ln):
-            out.append(stub)
+            out[idx] = stub
             folded_chars += len(ln) - len(stub)
-        else:
-            out.append(ln)
     if folded_chars <= 0:
         return text, 0
     return "\n".join(out), folded_chars
@@ -491,13 +530,12 @@ def _fold_pipeline(
         (ln, imp) for ln, imp in folded
         if imp
         or (kind == "diff" and (ln.startswith(("+", "-", "@", "diff ", "index ", "---", "+++")) or ln.startswith(" ")))
-        or (not _PROGRESS_RE.match(ln) and not _NOISE_LINE_RE.match(ln))
+        or not _is_progress_or_noise(ln)
     ]
     hidden += len(folded) - len(kept)
     windowed, dropped = _window(kept, budget)
     # Fold after the window: before it, markers ate budget slots (49K -> 58K).
-    windowed_f, f_hidden = _fold_fault_sigs(
-        [(ln, is_important(ln)) for ln in windowed], deadline)
+    windowed_f, f_hidden = _fold_fault_sigs(_classify(windowed), deadline)
     if f_hidden:
         windowed = [ln for ln, _ in windowed_f]
         hidden += f_hidden
@@ -517,6 +555,10 @@ def compress_terminal(
     exit_code: int = 0,
     level: str = "",
     policy_enabled: bool = True,
+    cwd: str = "",
+    delta_enabled: bool | None = None,
+    spill_enabled: bool | None = None,
+    delta_db_path: str | None = None,
 ) -> tuple[str, dict]:
     """Compress one terminal output. Returns (new_output, stats).
 
@@ -579,6 +621,58 @@ def compress_terminal(
         budget = _budget_for(command, kind, max_lines)
         text = strip_ansi(output)
 
+        # v6 Lean: Delta-Against-Last-Green for repeated test/build runs
+        delta_meta: dict[str, Any] | None = None
+        _cmd_low = (command or "").lower()
+        _is_test_or_build = any(
+            tok in _cmd_low
+            for tok in (
+                "pytest", "unittest", "cargo test", "cargo check", "cargo build",
+                "npm test", "pnpm test", "yarn test", "vitest", "jest", "go test", "tsc",
+            )
+        )
+        _delta_env_on = os.environ.get("TRIMTOK_DELTA", "1").strip().lower() not in ("0", "false", "no")
+        _use_delta = (
+            delta_enabled is True
+            or (
+                delta_enabled is None
+                and _delta_env_on
+                and bool(cwd or delta_db_path or os.environ.get("TRIMTOK_DELTA_DB"))
+            )
+        )
+        if _use_delta and _is_test_or_build and kind != "log":
+            try:
+                from .delta import render_delta as _render_delta
+            except (ImportError, ValueError):
+                from trimtok.delta import render_delta as _render_delta  # type: ignore
+            try:
+                _d_out, _d_meta = _render_delta(
+                    cwd or "", command, text,
+                    db_path=delta_db_path or os.environ.get("TRIMTOK_DELTA_DB") or None,
+                )
+                if _d_meta.get("has_baseline") and _d_meta.get("pre_existing", 0) > 0 and len(_d_out) < len(text):
+                    text = _d_out
+                    delta_meta = _d_meta
+            except Exception:
+                pass
+
+        # v6 Lean: cluster duplicate-root pytest / Rust test-runner tracebacks
+        # (never alter raw application log streams where C2 expects per-line fault preservation).
+        if kind != "log" and (
+            text.count("____ ") >= 2
+            or text.count("panicked at") >= 2
+        ):
+            try:
+                from .signal_renderer import cluster_tracebacks as _cluster_tb
+            except (ImportError, ValueError):
+                from trimtok.signal_renderer import cluster_tracebacks as _cluster_tb  # type: ignore
+            try:
+                _clustered, _cmeta = _cluster_tb(text)
+                if _cmeta.get("collapsed_failures", 0) > 0 and len(_clustered) < len(text):
+                    text = _clustered
+            except Exception:
+                pass
+
         fast_hash = hashlib.sha256(output.encode("utf-8", "replace")).hexdigest()[:16]
         digest = fast_hash[:12]
         cache_key = f"{fast_hash}:{budget}:{exit_code}:{level}"
@@ -590,6 +684,8 @@ def compress_terminal(
             return output, pending_dead
         windowed, hidden, dropped, flagged_all, budget = _fold_pipeline(
             text, kind, budget, deadline, digest=digest)
+        if delta_meta is not None:
+            hidden += int(delta_meta.get("pre_existing", 0))
         if kind in ("text", "log") and hidden + dropped == 0:
             # Nothing foldable as one blob: try per-section head/tail for the
             # `echo "=== a ===" && ...` idiom (47 no_fold reverts in 4 days).
@@ -761,6 +857,7 @@ def compress_terminal(
             saved_chars >= 0.80 * len(output)
             and kind not in ("log", "repeat")
             and len(output) < 50_000
+            and delta_meta is None
         ):
             # Below 50KB only: above it the revert never fires.
             anchor_score = score_anchor_preservation(output, new_output)
@@ -774,6 +871,29 @@ def compress_terminal(
                 if cache_key:
                     _record_dead_range(cache_key, rev_st)
                 return output, rev_st
+        _use_spill = (
+            spill_enabled is True
+            or (
+                spill_enabled is None
+                and os.environ.get("TRIMTOK_SPILL", "").strip().lower() in ("1", "true", "yes")
+            )
+        )
+        spill_meta: dict[str, Any] | None = None
+        if _use_spill and saved_chars > 0:
+            try:
+                from .spill import write_spill as _write_spill
+            except (ImportError, ValueError):
+                from trimtok.spill import write_spill as _write_spill  # type: ignore
+            try:
+                _sm = _write_spill(output, label=(command.split()[0] if command else kind) or "terminal", cwd=cwd or None, check_secret=True)
+                if _sm is not None:
+                    _cand_sp = f"{new_output}\n{_sm['footer']}"
+                    if len(_cand_sp) < len(output):
+                        new_output = _cand_sp
+                        saved_chars = len(output) - len(new_output)
+                        spill_meta = _sm
+            except Exception:
+                pass
         ret_st = {
             "gate": "ok", "kind": kind, "digest": digest,
             "before_chars": len(output), "after_chars": len(new_output),
@@ -785,6 +905,12 @@ def compress_terminal(
         }
         if recovered_lines:
             ret_st["recovered_errors"] = len(recovered_lines)
+        if delta_meta is not None:
+            ret_st["delta"] = delta_meta
+        if spill_meta is not None:
+            ret_st["spill_path"] = spill_meta["path"]
+            ret_st["spill_sha256"] = spill_meta["sha256"]
+            ret_st["spill_footer"] = spill_meta["footer"]
         return new_output, ret_st
     except TimeoutError:
         # Budget died mid-fold: stash in CCR, ship head+tail.

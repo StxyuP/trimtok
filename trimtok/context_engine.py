@@ -82,7 +82,7 @@ _MAX_REF_CHECKS = 400  # distinct refs checked per compaction (SQLite lookup eac
 # read_file/search_files 42%, terminal 22%. Only bulk output is worth stashing.
 _NEVER_STASH_TOOLS = frozenset({
     "web_search", "web_extract", "memory_search", "memory_show", "memory_list",
-    "skills_list", "vision_analyze",
+    "skills_list", "vision_analyze", "trimtok_retrieve", "trimtok_exec",
 })
 _STASH_SIZE_MULTIPLE = {"skill_view": 6, "read_file": 4, "search_files": 4}
 # Past reasoning is 40.6% of the active transcript (22.4M of 55.2M chars) and no

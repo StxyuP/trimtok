@@ -121,24 +121,26 @@ def _inspect_slice_metrics(
     start_line: int,
     req_end: int | None,
     max_scan_lines: int = 800,
-) -> tuple[int, int, int]:
-    """Scan up to max_scan_lines of [start_line..req_end] and return (eff_end, max_line_bytes, max_line_no)."""
+) -> tuple[int, int, int, int]:
+    """Scan up to max_scan_lines of [start_line..req_end] and return (eff_end, max_line_bytes, max_line_no, slice_bytes)."""
     hard_end = req_end if req_end is not None else (start_line + max_scan_lines - 1)
     eff_end = start_line - 1
     max_line_bytes = 0
     max_line_no = start_line
+    slice_bytes = 0
     with path.open("rb") as fh:
         for idx, raw_line in enumerate(fh, 1):
             if idx < start_line:
                 continue
             eff_end = idx
             llen = len(raw_line)
+            slice_bytes += llen
             if llen > max_line_bytes:
                 max_line_bytes = llen
                 max_line_no = idx
             if idx >= hard_end:
                 break
-    return max(start_line, eff_end), max_line_bytes, max_line_no
+    return max(start_line, eff_end), max_line_bytes, max_line_no, slice_bytes
 
 
 def _find_covering_read(
@@ -468,7 +470,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
             )
             return {"decision": "deny", "reason": reason}
 
-    eff_end, max_line_bytes, max_line_no = _inspect_slice_metrics(path, start_line, req_end)
+    eff_end, max_line_bytes, max_line_no, slice_bytes = _inspect_slice_metrics(path, start_line, req_end)
 
     # 2. Giant single-line spill guard (>20 KB on any inspected line)
     if max_line_bytes > single_line_limit and not noise_retry:
@@ -575,7 +577,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                 hook="tool",
                 cmd="read_file",
                 gate="ok",
-                before=max(1, (eff_end - start_line + 1) * 45),
+                before=max(1, slice_bytes),
                 after=len(dup_deny["reason"]),
                 ms=(time.perf_counter() - started) * 1000.0,
                 kind="read_dedupe",

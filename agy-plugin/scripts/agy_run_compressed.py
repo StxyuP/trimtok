@@ -102,7 +102,7 @@ def _compute_pressure(transcript_path: str, session_id: str = "") -> float:
 def _try_native_argv(raw_cmd: str) -> list[str] | None:
     """Return direct argv if raw_cmd is a simple single-line native CLI command."""
     cmd = (raw_cmd or "").strip()
-    if not cmd or _SHELL_META_RE.search(cmd):
+    if not cmd or _SHELL_META_RE.search(cmd) or "`" in cmd or '\\"' in cmd or "\\'" in cmd:
         return None
     try:
         tokens = shlex.split(cmd, posix=False)
@@ -404,6 +404,7 @@ def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
                 session_id=session_id,
                 pressure=pressure,
                 exit_code=returncode,
+                cwd=os.getcwd(),
             )
             if stats.get("gate") == "ok" and not stats.get("lossless_tier0"):
                 # Hash normalized `combined` so core.py's internal _ccr_put(output) deduplicates instead of double-writing.

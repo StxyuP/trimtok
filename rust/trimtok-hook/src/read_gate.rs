@@ -3,7 +3,7 @@
 //! Handles kill switches, media/binary bypass, small whole-file bypass, and
 //! contiguous-union/sub-slice duplicate read dedupe in pure Rust (~12-15 ms).
 //! Delegates lockfile gates, >20 KB single-line spill guards, and whole-file
-//! Auto-Skeleton (>=16 KB code/structured) to `agy_pre_read_gate.py` so CPython
+//! Auto-Skeleton (>=32 KB code/structured) to `agy_pre_read_gate.py` so CPython
 //! `ast` ordering and SQLite CCR persistence stay 100% authoritative.
 
 use crate::common::{
@@ -212,12 +212,19 @@ fn resolve_python_read_gate() -> Option<PathBuf> {
     cand.is_file().then_some(cand)
 }
 
-/// Delegate lockfile, giant-line spill, or whole-file skeleton reads to Python.
+/// Delegate lockfile, giant-line spill, or whole-file skeleton reads to Python
+/// with a hard fail-open deadline so stalled Python startups never block PreToolUse.
 fn delegate_python(raw_stdin: &str) -> Value {
+    use std::io::Read;
+    use std::thread;
+    use std::time::Duration;
+
     let allow = json!({"decision": "allow"});
     let Some(script) = resolve_python_read_gate() else {
         return allow;
     };
+    let timeout_ms = env_int("TRIMTOK_AGY_READ_GATE_TIMEOUT_MS", 1500, 100) as u64;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let python = resolve_python();
     let Ok(mut child) = Command::new(python)
         .arg(script)
@@ -228,16 +235,47 @@ fn delegate_python(raw_stdin: &str) -> Value {
     else {
         return allow;
     };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(raw_stdin.as_bytes());
-    }
-    let Ok(out) = child.wait_with_output() else {
-        return allow;
+    let stdin_writer = child.stdin.take().map(|mut stdin| {
+        let buf = raw_stdin.as_bytes().to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&buf);
+        })
+    });
+    let stdout_reader = child.stdout.take().map(|mut stdout| {
+        thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = stdout.read_to_end(&mut out);
+            out
+        })
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return allow;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return allow;
+            }
+        }
     };
-    if !out.status.success() {
+    if let Some(h) = stdin_writer {
+        let _ = h.join();
+    }
+    let out_bytes = stdout_reader
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    if !status.success() {
         return allow;
     }
-    serde_json::from_slice::<Value>(&out.stdout).unwrap_or(allow)
+    serde_json::from_slice::<Value>(&out_bytes).unwrap_or(allow)
 }
 
 /// Parse an optional integer tool argument, matching Python's `int(val)` handling.
@@ -438,7 +476,7 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
             hook: "tool",
             cmd: "read_file",
             gate: "ok",
-            before: ((eff_end - start_line + 1) * 45).max(1),
+            before: (slice_bytes as i64).max(1),
             after: reason.len() as i64,
             ms,
             kind: Some("read_dedupe"),

@@ -19,10 +19,13 @@ def _get_tokenizer() -> Any:
     global _TOKENIZER, _TOKENIZER_TRIED
     if not _TOKENIZER_TRIED:
         _TOKENIZER_TRIED = True
-        try:
-            import tiktoken
-            _TOKENIZER = tiktoken.get_encoding("cl100k_base")
-        except Exception:
+        if os.environ.get("TRIMTOK_EXACT_TOKENS", "").strip().lower() in ("1", "true", "yes"):
+            try:
+                import tiktoken
+                _TOKENIZER = tiktoken.get_encoding("cl100k_base")
+            except Exception:
+                _TOKENIZER = None
+        else:
             _TOKENIZER = None
     return _TOKENIZER
 
