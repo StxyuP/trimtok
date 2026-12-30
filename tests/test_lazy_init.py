@@ -20,7 +20,8 @@ def _run(code: str) -> subprocess.CompletedProcess:
 def test_import_package_pulls_only_version() -> None:
     p = _run(
         "import sys, trimtok\n"
-        "assert trimtok.__version__ == '5.15.0', trimtok.__version__\n"
+        "from trimtok._version import VERSION\n"
+        "assert trimtok.__version__ == VERSION and VERSION, trimtok.__version__\n"
         "heavy = [m for m in sys.modules if m.startswith('trimtok.') and m != 'trimtok._version']\n"
         "assert not heavy, heavy\n"
     )
