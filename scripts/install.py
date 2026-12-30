@@ -3,7 +3,7 @@
 
 Usage:
     python scripts/install.py
-    python scripts/install.py --tag v5.15.0
+    python scripts/install.py --tag v6.0.0
     python scripts/install.py --no-agy
     python scripts/install.py --force-download
 
