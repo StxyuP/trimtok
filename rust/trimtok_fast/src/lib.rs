@@ -696,6 +696,269 @@ fn cmd_signature(cmd: &str) -> String {
     trimtok_core::cmd_signature_impl(cmd)
 }
 
+/// Port of signals.has_marker_head (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn has_marker_head(text: &Bound<'_, pyo3::types::PyString>) -> bool {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    trimtok_core::has_marker_head_impl(&owned)
+}
+
+/// Port of signals.strip_ansi (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn strip_ansi(py: Python<'_>, text: &Bound<'_, pyo3::types::PyString>) -> Py<pyo3::types::PyString> {
+    let Ok(s) = text.to_str() else {
+        let cleaned = wtf8_lossy_1to1(text, '\u{FFFD}');
+        return match trimtok_core::strip_ansi_impl(&cleaned) {
+            std::borrow::Cow::Borrowed(_) => text.clone().unbind(),
+            std::borrow::Cow::Owned(res) => pyo3::types::PyString::new(py, &res).unbind(),
+        };
+    };
+    match trimtok_core::strip_ansi_impl(s) {
+        std::borrow::Cow::Borrowed(_) => text.clone().unbind(),
+        std::borrow::Cow::Owned(res) => pyo3::types::PyString::new(py, &res).unbind(),
+    }
+}
+
+/// Port of signals.score_anchor_preservation (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (original, candidate))]
+fn score_anchor_preservation(
+    original: &Bound<'_, pyo3::types::PyString>,
+    candidate: &Bound<'_, pyo3::types::PyString>,
+) -> f64 {
+    let o = match original.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(original, '?'),
+    };
+    let c = match candidate.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(candidate, '?'),
+    };
+    trimtok_core::score_anchor_preservation_impl(&o, &c)
+}
+
+/// Port of signals.extract_traceback_hotspots raw scanner (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn extract_traceback_hotspot_hits(text: &Bound<'_, pyo3::types::PyString>) -> Vec<(String, i64)> {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    trimtok_core::extract_traceback_hotspot_hits_impl(&owned)
+}
+
+/// Port of core._is_progress_or_noise (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (line))]
+fn is_progress_or_noise(line: &Bound<'_, pyo3::types::PyString>) -> bool {
+    let owned = match line.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(line, '?'),
+    };
+    trimtok_core::is_progress_or_noise_impl(&owned)
+}
+
+/// Port of core.detect_kind text stage (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn detect_kind_text(text: &Bound<'_, pyo3::types::PyString>) -> &'static str {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    trimtok_core::detect_kind_text_impl(&owned)
+}
+
+/// Port of core._budget_for (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (command, kind, default))]
+fn core_budget_for(command: &str, kind: &str, default: i64) -> i64 {
+    trimtok_core::core_budget_for_impl(command, kind, default)
+}
+
+/// Port of core._fold_fault_sigs (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (flagged, deadline = None, min_group = 3))]
+fn fold_fault_sigs(
+    flagged: &Bound<'_, PyAny>,
+    deadline: Option<&Bound<'_, PyAny>>,
+    min_group: usize,
+) -> PyResult<(Vec<(String, bool)>, i64)> {
+    let flagged = py_flagged(flagged)?;
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
+    trimtok_core::fold_fault_sigs_impl(&flagged, dl, min_group).map_err(|e| match e {
+        TtError::Deadline => deadline_err(&stash),
+        other => tt_err_to_pyerr(other),
+    })
+}
+
+/// Port of core._fold_wide_lines (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text, kind, digest, deadline = None))]
+fn fold_wide_lines(
+    py: Python<'_>,
+    text: &Bound<'_, pyo3::types::PyString>,
+    kind: &str,
+    digest: &str,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Py<pyo3::types::PyString>, i64)> {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
+    trimtok_core::fold_wide_lines_impl(&owned, kind, digest, dl)
+        .map(|(s, saved)| (pyo3::types::PyString::new(py, &s).unbind(), saved))
+        .map_err(|e| match e {
+            TtError::Deadline => deadline_err(&stash),
+            other => tt_err_to_pyerr(other),
+        })
+}
+
+/// Port of core._window (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (flagged, budget))]
+fn window_lines(flagged: &Bound<'_, PyAny>, budget: usize) -> PyResult<(Vec<String>, i64)> {
+    let flagged = py_flagged(flagged)?;
+    Ok(trimtok_core::window_lines_impl(&flagged, budget))
+}
+
+/// Port of dedup.hygiene (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn hygiene(py: Python<'_>, text: &Bound<'_, pyo3::types::PyString>) -> (Py<pyo3::types::PyString>, usize) {
+    let Ok(s) = text.to_str() else {
+        let cleaned = wtf8_lossy_1to1(text, '?');
+        let (out, saved) = trimtok_core::hygiene_impl(&cleaned);
+        return (pyo3::types::PyString::new(py, &out).unbind(), saved);
+    };
+    let (out, saved) = trimtok_core::hygiene_impl(s);
+    if saved == 0 {
+        (text.clone().unbind(), 0)
+    } else {
+        (pyo3::types::PyString::new(py, &out).unbind(), saved)
+    }
+}
+
+/// Port of dedup._fold_intra_repeats (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text, deadline = None))]
+fn fold_intra_repeats(
+    py: Python<'_>,
+    text: &Bound<'_, pyo3::types::PyString>,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Py<pyo3::types::PyString>, usize)> {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
+    trimtok_core::fold_intra_repeats_impl(&owned, dl)
+        .map(|(s, saved)| (pyo3::types::PyString::new(py, &s).unbind(), saved))
+        .map_err(|e| match e {
+            TtError::Deadline => deadline_err(&stash),
+            other => tt_err_to_pyerr(other),
+        })
+}
+
+/// Port of dedup._fold_intra_templates (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text, owner = None, deadline = None))]
+fn fold_intra_templates(
+    py: Python<'_>,
+    text: &Bound<'_, pyo3::types::PyString>,
+    owner: Option<String>,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Py<pyo3::types::PyString>, i64)> {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
+    trimtok_core::fold_intra_templates_impl(&owned, owner.as_deref(), dl)
+        .map(|(s, saved)| (pyo3::types::PyString::new(py, &s).unbind(), saved))
+        .map_err(|e| match e {
+            TtError::Deadline => deadline_err(&stash),
+            other => tt_err_to_pyerr(other),
+        })
+}
+
+/// Port of dedup._fold_headtail (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (text, limit))]
+fn fold_headtail(
+    py: Python<'_>,
+    text: &Bound<'_, pyo3::types::PyString>,
+    limit: usize,
+) -> (Py<pyo3::types::PyString>, usize) {
+    let owned = match text.to_str() {
+        Ok(v) => v.to_owned(),
+        Err(_) => wtf8_lossy_1to1(text, '?'),
+    };
+    let (out, saved) = trimtok_core::fold_headtail_impl(&owned, limit);
+    if saved == 0 {
+        (text.clone().unbind(), 0)
+    } else {
+        (pyo3::types::PyString::new(py, &out).unbind(), saved)
+    }
+}
+
+/// Port of dedup._fold_shingles (Slice A3).
+#[pyfunction]
+#[pyo3(signature = (lines, corpus_lines, owner = None, deadline = None))]
+fn fold_shingles(
+    lines: &Bound<'_, PyAny>,
+    corpus_lines: &Bound<'_, PyAny>,
+    owner: Option<String>,
+    deadline: Option<&Bound<'_, PyAny>>,
+) -> PyResult<(Vec<String>, usize)> {
+    let lines = py_lines(lines)?;
+    let corpus_lines = py_lines(corpus_lines)?;
+    let stash: RefCell<Option<PyErr>> = RefCell::new(None);
+    let check = deadline_closure(deadline, &stash);
+    let dl: Option<&dyn Fn() -> Result<(), TtError>> = if deadline.is_some() {
+        Some(&check)
+    } else {
+        None
+    };
+    trimtok_core::fold_shingles_impl(&lines, &corpus_lines, owner.as_deref(), dl).map_err(
+        |e| match e {
+            TtError::Deadline => deadline_err(&stash),
+            other => tt_err_to_pyerr(other),
+        },
+    )
+}
+
 #[pymodule]
 fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_exempt, m)?)?;
@@ -752,5 +1015,20 @@ fn trimtok_fast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(extract_carried_anchor, m)?)?;
     m.add_function(wrap_pyfunction!(collapse_path_seps, m)?)?;
     m.add_function(wrap_pyfunction!(cmd_signature, m)?)?;
+    m.add_function(wrap_pyfunction!(has_marker_head, m)?)?;
+    m.add_function(wrap_pyfunction!(strip_ansi, m)?)?;
+    m.add_function(wrap_pyfunction!(score_anchor_preservation, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_traceback_hotspot_hits, m)?)?;
+    m.add_function(wrap_pyfunction!(is_progress_or_noise, m)?)?;
+    m.add_function(wrap_pyfunction!(detect_kind_text, m)?)?;
+    m.add_function(wrap_pyfunction!(core_budget_for, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_fault_sigs, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_wide_lines, m)?)?;
+    m.add_function(wrap_pyfunction!(window_lines, m)?)?;
+    m.add_function(wrap_pyfunction!(hygiene, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_intra_repeats, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_intra_templates, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_headtail, m)?)?;
+    m.add_function(wrap_pyfunction!(fold_shingles, m)?)?;
     Ok(())
 }

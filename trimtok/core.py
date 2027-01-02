@@ -91,41 +91,13 @@ except Exception:
         def try_command_filter(c, o):  # type: ignore
             return None
 
-_PROGRESS_RE = re.compile(
-    r"^\s*(?:[⠁⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒]|[-/\\|]\s*(?:$|\d+%)|(?:\d{1,3}%|\[\s*\d+/\d+\]))"
-)
-_PROGRESS_FIRST_CHARS = frozenset("⠁⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒-/\\|0123456789[")
-_NOISE_LINE_RE = re.compile(
-    r"(?i)^\s*(?:npm notice\b|[^\n]{0,200}\bdeprecated\b|"
-    r"[^\n]{0,120}\baudit\b[^\n]{0,80}\bvulnerabilities?\s*\([^\n]{0,80}\)|"
-    r"[^\n]{0,120}\bup to date\b|[^\n]{0,120}\balready (?:satisfied|installed)\b|"
-    r"Collecting\s+|Downloading\s+|Using cached\s+)"
-)
-_NOISE_NEEDLES = (
-    "deprecated",
-    "audit",
-    "up to date",
-    "already ",
-    "npm notice",
-    "collecting",
-    "downloading",
-    "using cached",
-)
 _HEAD_KEEP = 2
 _TAIL_KEEP = 2
 
 
 def _is_progress_or_noise(ln: str) -> bool:
-    """Fast-prefiltered equivalent of _PROGRESS_RE.match(ln) or _NOISE_LINE_RE.match(ln)."""
-    s = ln.lstrip()
-    if not s:
-        return False
-    if s[0] in _PROGRESS_FIRST_CHARS and _PROGRESS_RE.match(s):
-        return True
-    low = s[:260].lower()
-    if any(n in low for n in _NOISE_NEEDLES) and _NOISE_LINE_RE.match(s):
-        return True
-    return False
+    """Fast-prefiltered progress/noise line check (Rust trimtok_fast)."""
+    return bool(_FAST.is_progress_or_noise(ln))
 
 
 # Prefix-strip patterns now live in the Rust extension (t12): _normalize_line
@@ -161,69 +133,22 @@ def _fold_fault_sigs(
     deadline: Any | None = None,
     min_group: int = 3,
 ) -> tuple[list[tuple[str, bool]], int]:
-    """Fold fault lines that repeat with only timestamp/session id changed.
-
-    `_fold_templates` skips important lines, so a looped traceback kept every
-    copy. First and last stay inline, the middle becomes `[template xN]`.
-    """
-    groups: dict[str, list[int]] = {}
-    # One Rust batch for the whole payload (t12) instead of a per-line
-    # _fault_sig call; the important/blank gates stay in Python exactly as
-    # before, and deadline is still probed every 512 lines.
-    cand_idx: list[int] = []
-    cand_lines: list[str] = []
-    for idx, (line, important) in enumerate(flagged):
-        if deadline is not None and (idx & 511) == 0:
-            deadline.check()
-        if not important or not line.strip():
-            continue
-        cand_idx.append(idx)
-        cand_lines.append(line)
-    if cand_lines:
-        for idx, key in zip(cand_idx, _fault_sig_batch(cand_lines)):
-            if key:
-                groups.setdefault(key, []).append(idx)
-    big = {k: v for k, v in groups.items() if len(v) >= min_group}
-    if not big:
-        return flagged, 0
-    hide: set[int] = set()
-    marker_at: dict[int, int] = {}
-    for members in big.values():
-        hide.update(members[1:-1])
-        marker_at[members[-1]] = len(members) - 2
-    out: list[tuple[str, bool]] = []
-    hidden = 0
-    for idx, item in enumerate(flagged):
-        if idx in hide:
-            hidden += 1
-            continue
-        out.append(item)
-        if idx in marker_at:
-            out.append((f"[template ×{marker_at[idx]}]", False))
-    return out, hidden
+    """Fold fault lines that repeat with only timestamp/session id changed (Rust trimtok_fast)."""
+    return _FAST.fold_fault_sigs(flagged, deadline, min_group)
 
 
 def detect_kind(text: str) -> str:
     """Cheap content-type router inspecting head and tail for late failure summaries."""
-    sample = text[:4000] if len(text) <= 8000 else (text[:4000] + "\n" + text[-4000:])
-    if "diff --git" in sample or re.search(r"^@@ -\d+", sample, re.M):
-        return "diff"
-    if re.search(r"(?m)^(FAIL|ERROR|ok|PASSED|FAILED|Traceback|  File |panic:|thread '.*' panicked)", sample):
-        return "log"
-    if re.search(r"(?m)^(?:[A-Za-z]:[/\\])?(?!\d{1,2}:\d{2}:\d{2})[^:\n]{1,120}:\d+:", text[:4000]):
-        return "search"
+    kind = _FAST.detect_kind_text(text)
+    if kind != "maybe_json":
+        return kind
     try:
         stripped = text.strip()
-        if len(stripped) >= 2 and (
-            (stripped[0] == "{" and stripped[-1] == "}") or
-            (stripped[0] == "[" and stripped[-1] == "]")
-        ):
-            if len(stripped) <= 65536:
-                fast_json_loads(stripped)
-            return "json"
+        if len(stripped) <= 65536:
+            fast_json_loads(stripped)
+        return "json"
     except Exception:
-        pass
-    return "text"
+        return "text"
 
 
 def _classify(lines: list[str]) -> list[tuple[str, bool]]:
@@ -270,93 +195,13 @@ def _window(
     flagged: list[tuple[str, bool]],
     budget: int,
 ) -> tuple[list[str], int]:
-    """Balanced HEAD/TAIL window with forced error lines. Returns (lines, dropped)."""
-    lines = [ln for ln, _ in flagged]
-    n = len(lines)
-    if n <= budget:
-        return lines, 0
-    forced_set = {i for i, (_, imp) in enumerate(flagged) if imp}
-
-    # Summaries and failure stats live at the tail.
-    head_count = max(_HEAD_KEEP, min(budget // 4, 30))
-    tail_count = max(_TAIL_KEEP, min(budget // 3, 40))
-
-    head_indices = set(range(min(head_count, n)))
-    tail_indices = set(range(max(0, n - tail_count), n))
-
-    keep_set = forced_set | head_indices | tail_indices
-    if len(keep_set) > budget:
-        essential = forced_set | {0, max(0, n - 1)}
-        if len(essential) <= budget:
-            keep_set = set(essential)
-            rem = budget - len(keep_set)
-            if rem > 0:
-                # Prioritize tail (summaries/exit stats) then head within exact budget
-                tail_fill = sorted(tail_indices - keep_set, reverse=True)[:rem]
-                keep_set.update(tail_fill)
-                rem = budget - len(keep_set)
-            if rem > 0:
-                head_fill = sorted(head_indices - keep_set)[:rem]
-                keep_set.update(head_fill)
-        else:
-            # Fault-dense: sample faults evenly and always keep the tail.
-            faults = sorted(forced_set)
-            tail_n = min(max(_TAIL_KEEP, budget // 4), len(faults))
-            head_n = max(1, budget - tail_n)
-            step = max(1, len(faults) // head_n)
-            keep_set = set(faults[::step][:head_n]) | set(faults[-tail_n:]) | {0, max(0, n - 1)}
-    else:
-        rem = budget - len(keep_set)
-        if rem > 0:
-            for i in range(n):
-                if i not in keep_set:
-                    keep_set.add(i)
-                    rem -= 1
-                    if rem == 0:
-                        break
-
-    keep = sorted(keep_set)
-    out: list[str] = []
-    dropped = 0
-    prev = -1
-    for idx in keep:
-        if idx > prev + 1:
-            gap = idx - prev - 1
-            out.append(f"[... {gap} lines omitted ...]")
-            dropped += gap
-        out.append(lines[idx])
-        prev = idx
-    return out, dropped
-
-
-# Budgets by command verb
-_CMD_BUDGETS: tuple[tuple[str, int], ...] = (
-    ("diff", 200),
-    ("log", 200),
-    ("test", 200),
-    ("pytest", 200),
-    ("grep", 80),
-    ("rg", 80),
-    ("ls", 60),
-    ("git log", 60),
-    ("git status", 40),
-)
+    """Balanced HEAD/TAIL window with forced error lines (Rust trimtok_fast)."""
+    return _FAST.window_lines(flagged, max(0, budget))
 
 
 def _budget_for(command: str, kind: str, default: int) -> int:
-    cmd = (command or "").lower()
-    tokens = re.split(r"[^a-z0-9]+", cmd)
-    words = {t for t in tokens if t}
-    for verb, budget in _CMD_BUDGETS:
-        parts = verb.split()
-        if len(parts) == 2 and parts[0] in words and parts[1] in words:
-            return budget
-    for verb, budget in _CMD_BUDGETS:
-        if " " not in verb and verb in words:
-            return budget
-    if kind in ("diff", "log"):
-        return 200
-    return default
+    """Choose line budget by command verb or payload kind (Rust trimtok_fast)."""
+    return int(_FAST.core_budget_for(command or "", kind, default))
 
 
 def _revert_reason(omitted_total: int) -> str:
@@ -439,67 +284,14 @@ def _tier0_small(output: str, deadline: Any | None, t0: float) -> tuple[str, dic
     return output, {"gate": "passthrough_small", "reason": "below_min_chars", "ms": 0.0}
 
 
-_WIDE_LINE_MIN = 500
-_WIDE_LINE_HEAD = 220
-_WIDE_LINE_TAIL = 100
-_WIDE_LINE_MIN_OMIT = 160
-
-
 def _fold_wide_lines(
     text: str,
     kind: str,
     digest: str,
     deadline: Any | None = None,
 ) -> tuple[str, int]:
-    """Fold oversized single lines in 5+ line non-JSON/diff outputs while keeping head/tail + #ref."""
-    if not digest or kind in ("diff", "json") or len(text) < 2048:
-        return text, 0
-    lines = text.split("\n")
-    # Leave 1-4 line giant blobs (>=8KB) to the dedicated pointer_large tier.
-    if len(lines) <= 4 and len(text) >= 8192:
-        return text, 0
-    cand_idx: list[int] = []
-    cand_lines: list[str] = []
-    cand_mids: list[str] = []
-    for idx, ln in enumerate(lines):
-        if deadline is not None and (idx & 255) == 0:
-            deadline.check()
-        if (
-            len(ln) < _WIDE_LINE_MIN
-            or ln.startswith(("[tt:", "[@#", _KEEP_PREFIX))
-        ):
-            continue
-        mid = ln[_WIDE_LINE_HEAD:-_WIDE_LINE_TAIL]
-        if len(mid) < _WIDE_LINE_MIN_OMIT:
-            continue
-        cand_idx.append(idx)
-        cand_lines.append(ln)
-        cand_mids.append(mid)
-    if not cand_idx:
-        return text, 0
-    # Batch Rust FFI check instead of per-line is_important calls (eliminates ~2,300 FFI round-trips).
-    ln_faults = _fault_batch(cand_lines)
-    mid_check_pos = [i for i, f in enumerate(ln_faults) if f]
-    mid_fault_set: set[int] = set()
-    if mid_check_pos:
-        mid_faults = _fault_batch([cand_mids[i] for i in mid_check_pos])
-        for pos, mf in zip(mid_check_pos, mid_faults):
-            if mf or cand_mids[pos].startswith(_KEEP_PREFIX):
-                mid_fault_set.add(pos)
-    folded_chars = 0
-    out = list(lines)
-    for pos, idx in enumerate(cand_idx):
-        if pos in mid_fault_set:
-            continue
-        ln = cand_lines[pos]
-        mid = cand_mids[pos]
-        stub = f"{ln[:_WIDE_LINE_HEAD]} [... {len(mid)} chars in #{digest} ...] {ln[-_WIDE_LINE_TAIL:]}"
-        if len(stub) < len(ln):
-            out[idx] = stub
-            folded_chars += len(ln) - len(stub)
-    if folded_chars <= 0:
-        return text, 0
-    return "\n".join(out), folded_chars
+    """Fold oversized single lines in 5+ line non-JSON/diff outputs (Rust trimtok_fast)."""
+    return _FAST.fold_wide_lines(text, kind, digest, deadline)
 
 
 def _fold_pipeline(

@@ -13,11 +13,11 @@ from typing import Any
 
 try:
     from .signals import (
+        _FAST,
         KEEP_PREFIX as _KEEP_PREFIX,
         LEGEND_TOON as _TOON_LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        _scan_batch2,
         adaptive_tool_head,
         estimate_bpe_gain,
         estimate_tokens,
@@ -39,11 +39,11 @@ try:
     from . import lanes
 except ImportError:
     from signals import (
+        _FAST,
         KEEP_PREFIX as _KEEP_PREFIX,
         LEGEND_TOON as _TOON_LEGEND,
         SENTINEL_RE as SENTINEL_RE,
         has_marker_head,
-        _scan_batch2,
         adaptive_tool_head,
         estimate_bpe_gain,
         estimate_tokens,
@@ -116,9 +116,6 @@ _MIN_LINE_CHARS = 40  # single repeated lines at/above this fold individually
 _MAX_SPANS = 200  # per-session corpus count cap (FIFO by insertion)
 _MAX_SPAN_CHARS = 2 * 1024 * 1024  # retained source characters per session
 _MAX_INDEXED_LINES = 20_000  # bound duplicate-line lookup keys per session
-
-_WS_TRAIL_RE = re.compile(r"[ \t]+(?=\n|$)")
-_BLANK_RUN_RE = re.compile(r"\n{3,}")
 
 _MAX_SESSIONS = 64
 _SEEN: OrderedDict[str, dict] = OrderedDict()
@@ -264,13 +261,8 @@ def _index_long_line(seen: dict, line: str, owner: str) -> None:
 
 
 def hygiene(text: str) -> tuple[str, int]:
-    """Trailing-ws strip + blank-run collapse. Returns (text, saved)."""
-    new = text
-    if text.endswith((" ", "\t")) or " \n" in text or "\t\n" in text:
-        new = _WS_TRAIL_RE.sub("", new)
-    if "\n\n\n" in new:
-        new = _BLANK_RUN_RE.sub("\n\n", new)
-    return new, len(text) - len(new)
+    """Trailing-ws strip + blank-run collapse (Rust trimtok_fast). Returns (text, saved)."""
+    return _FAST.hygiene(text)
 
 
 def fold_spans(
@@ -363,108 +355,15 @@ def fold_spans(
 
 
 def _fold_intra_repeats(text: str, deadline: Any | None = None) -> tuple[str, int]:
-    """Fold adjacent duplicate line runs inside one first-seen document."""
-    lines = text.split("\n")
-    if len(lines) < 4:
-        return text, 0
-    out: list[str] = []
-    saved = 0
-    i = 0
-    n = len(lines)
-    while i < n:
-        if deadline is not None and (i & 511) == 0:
-            deadline.check()
-        line = lines[i]
-        key = line.strip()
-        if (
-            not key
-            or len(key) < _MIN_LINE_CHARS
-            or line.startswith("[tt:")
-            or line.startswith(_KEEP_PREFIX)
-        ):
-            out.append(line)
-            i += 1
-            continue
-        j = i + 1
-        while j < n and lines[j].strip() == key:
-            j += 1
-        run = j - i
-        if run >= 3:
-            out.append(line)
-            marker = f"[repeated {run - 1}x]"
-            out.append(marker)
-            saved += sum(len(lines[k]) for k in range(i + 1, j)) - len(marker)
-        else:
-            out.extend(lines[i:j])
-        i = j
-    if not saved:
-        return text, 0
-    return "\n".join(out), saved
-
-
-_MAX_TEMPLATE_LINE = 4096
+    """Fold adjacent duplicate line runs inside one first-seen document (Rust trimtok_fast)."""
+    return _FAST.fold_intra_repeats(text, deadline)
 
 
 def _fold_intra_templates(
     text: str, owner: str | None = None, deadline: Any | None = None
 ) -> tuple[str, int]:
-    lines = text.split("\n")
-    groups: dict[str, list[int]] = {}
-    for start in range(0, len(lines), 512):
-        if deadline is not None:
-            deadline.check()
-        cand_idx: list[int] = []
-        raw_lines: list[str] = []
-        norms: list[str] = []
-        for offset, line in enumerate(lines[start : start + 512]):
-            if (
-                not line.strip()
-                # A huge single line is data: 30+ regexes over it cost 465ms.
-                or len(line) > _MAX_TEMPLATE_LINE
-                or line.startswith("[tt:")
-                or line.startswith(_KEEP_PREFIX)
-                or is_important(line)
-            ):
-                continue
-            norm = line.strip()
-            if len(norm) < 20:
-                continue
-            cand_idx.append(start + offset)
-            raw_lines.append(line)
-            norms.append(norm)
-        if not cand_idx:
-            continue
-        exempts, values, keys = _scan_batch2(raw_lines, norms)
-        for j, idx in enumerate(cand_idx):
-            if exempts[j] or values[j]:
-                continue
-            key = keys[j]
-            if len(key) >= 20 and "{}" in key:
-                groups.setdefault(key, []).append(idx)
-    big = {k: v for k, v in groups.items() if len(v) >= 3}
-    if not big:
-        return text, 0
-    first_of = {}
-    for key, members in big.items():
-        first_of[members[0]] = (key, len(members))
-    in_big = set()
-    for members in big.values():
-        in_big.update(members[1:])
-    out: list[str] = []
-    saved = 0
-    for idx, line in enumerate(lines):
-        if idx in in_big:
-            saved += len(line)
-            continue
-        out.append(line)
-        if idx in first_of:
-            _, count = first_of[idx]
-            marker = template_head(count - 1, owner or "")
-            out.append(marker)
-            saved -= len(marker)
-    if saved <= 0:
-        return text, 0
-    return "\n".join(out), saved
+    """Fold lines sharing a slot-substituted template (Rust trimtok_fast)."""
+    return _FAST.fold_intra_templates(text, owner, deadline)
 
 
 _HT_MIN_CHARS_ENV = "TRIMTOK_HOST_RESULT_CHARS"
@@ -495,41 +394,10 @@ def host_result_chars() -> int:
 
 
 def _fold_headtail(text: str) -> tuple[str, int]:
-    """HEAD_TAIL stub for large non-repetitive docs."""
-    limit = host_result_chars()
-    if len(text) < limit or "[tt:" in text[:2000]:
-        return text, 0
-    lines = text.split("\n")
-    if len(lines) <= _HT_HEAD_LINES + _HT_TAIL_LINES + 10:
-        return text, 0
-    head = lines[:_HT_HEAD_LINES]
-    tail = lines[-_HT_TAIL_LINES:]
-    omitted = len(lines) - len(head) - len(tail)
-    stub = f"[... {omitted} lines in CCR ...]"
-    new_text = "\n".join(head + [stub] + tail)
-    saved = len(text) - len(new_text)
-    if saved <= 0:
-        return text, 0
-    return new_text, saved
+    """HEAD_TAIL stub for large non-repetitive docs (Rust trimtok_fast)."""
+    return _FAST.fold_headtail(text, host_result_chars())
 
 
-def _shingles(line: str) -> frozenset:
-    words = line.strip().split()
-    if len(words) < 4:
-        return frozenset()
-    return frozenset(tuple(words[i:i + 3]) for i in range(len(words) - 2))
-
-
-def _jaccard(a: frozenset, b: frozenset) -> float:
-    if not a or not b:
-        return 0.0
-    inter = len(a & b)
-    if not inter:
-        return 0.0
-    return inter / len(a | b)
-
-
-_SHINGLE_MIN_JACCARD = 0.8
 _SHINGLE_MIN_WORDS = 6
 
 
@@ -539,43 +407,8 @@ def _fold_shingles(
     owner: str | None,
     deadline: Any | None = None,
 ) -> tuple[list[str], int]:
-    """Fold near-duplicate lines (Jaccard>=0.8) against prior corpus lines."""
-    if not corpus_lines:
-        return lines, 0
-    prints: list[dict] = []
-    for cl in corpus_lines:
-        if len(cl.split()) >= _SHINGLE_MIN_WORDS and not cl.startswith("[tt:"):
-            prints.append((cl, _shingles(cl)))
-    if not prints:
-        return lines, 0
-    min_len = len(shingle_head(1, "0" * 12))
-    out: list[str] = []
-    saved = 0
-    for li, line in enumerate(lines):
-        if deadline is not None and (li & 255) == 0:
-            deadline.check()
-        if (
-            len(line) <= min_len
-            or line.startswith("[tt:")
-            or line.startswith(_KEEP_PREFIX)
-            or is_exempt(line)
-            or is_important(line)
-        ):
-            out.append(line)
-            continue
-        fp = _shingles(line)
-        hit = False
-        for cl, cfp in prints:
-            if cl == line:
-                continue
-            if _jaccard(fp, cfp) >= _SHINGLE_MIN_JACCARD:
-                out.append(shingle_head(1, owner or ""))
-                saved += max(0, len(line) - len(out[-1]))
-                hit = True
-                break
-        if not hit:
-            out.append(line)
-    return out, saved
+    """Fold near-duplicate lines (Jaccard>=0.8) against prior corpus lines (Rust trimtok_fast)."""
+    return _FAST.fold_shingles(lines, corpus_lines, owner, deadline)
 
 
 def _fold_inner(

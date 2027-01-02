@@ -6,6 +6,7 @@ pub mod handoff;
 pub mod kv_lock;
 pub mod policy;
 pub mod prerewrite;
+pub mod text_helpers;
 pub mod toon;
 pub use error::TtError;
 pub use filters::try_command_filter_impl;
@@ -24,6 +25,13 @@ pub use policy::{
     model_family_of_impl, toon_allowed_for_impl, PolicyDecision,
 };
 pub use prerewrite::rewrite_argv_impl;
+pub use text_helpers::{
+    budget_for_impl as core_budget_for_impl, detect_kind_text_impl,
+    extract_traceback_hotspot_hits_impl, fold_fault_sigs_impl, fold_headtail_impl,
+    fold_intra_repeats_impl, fold_intra_templates_impl, fold_shingles_impl, fold_wide_lines_impl,
+    has_marker_head_impl, hygiene_impl, is_progress_or_noise_impl,
+    score_anchor_preservation_impl, strip_ansi_impl, window_lines_impl,
+};
 pub use toon::{
     encode_str_cell_impl, is_toon_name_impl, is_toon_num_impl, parse_toon_header_impl,
     parse_toon_prefix_impl, split_cells_batch_impl, split_cells_impl,

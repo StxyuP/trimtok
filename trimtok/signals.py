@@ -201,15 +201,8 @@ KEEP_PREFIX = "TRIMTOK_KEEP:"
 
 
 def has_marker_head(text: str) -> bool:
-    """True when the text *is* trimtok output: a marker on its first line.
-
-    An unanchored search let any payload that merely quotes a marker (a README,
-    trimtok's own source, a test echoing one) bypass compression forever.
-    """
-    if not text:
-        return False
-    head = text.lstrip()[:200].split("\n", 1)[0]
-    return bool(SENTINEL_RE.search(head))
+    """True when the text *is* trimtok output: a marker on its first line (Rust trimtok_fast)."""
+    return bool(_FAST.has_marker_head(text)) if text else False
 
 
 def has_persisted_stubs(text: str) -> bool:
@@ -400,13 +393,9 @@ VERBATIM_TOOLS = frozenset({"read_file", "write_to_file", "replace_file_content"
 # handles them, so they are NOT verbatim-only.
 _READ_FILE_LIKE = frozenset({"read_file", "read_file_extra", "view_file", "get_file"})
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][AB0]")
-
-
 def strip_ansi(text: str) -> str:
-    if "\x1b" not in text and "\x9b" not in text:
-        return text
-    return _ANSI_RE.sub("", text)
+    """Strip ANSI escape sequences (Rust trimtok_fast)."""
+    return _FAST.strip_ansi(text)
 
 
 class Deadline:
@@ -421,25 +410,9 @@ class Deadline:
             raise TimeoutError(f"Trimtok deadline exceeded ({self.budget_ms:.1f}ms)")
 
 
-_ANCHOR_RE = re.compile(
-    r"[\w\-\./]+\.[a-zA-Z0-9_]+:\d+"
-    r"|\b[A-Za-z]+(?:Error|Exception)\b"
-    r"|\b(?:FAILED|PASSED|ERROR:)\b"
-    r"|\btest_[a-zA-Z0-9_]+\b"
-)
-
 def score_anchor_preservation(original: str, candidate: str) -> float:
-    # Navigation anchors (file:line, test names, errors) must survive compression
-    # Cheap prefilter: skip regex scan when no anchor-looking substring exists.
-    if ":" not in original and not any(
-        h in original for h in ("Error", "Exception", "FAILED", "PASSED", "ERROR:", "test_")
-    ):
-        return 1.0
-    orig_anchors = set(_ANCHOR_RE.findall(original))
-    if not orig_anchors:
-        return 1.0
-    cand_anchors = set(_ANCHOR_RE.findall(candidate))
-    return len(orig_anchors & cand_anchors) / len(orig_anchors)
+    """Fraction of navigation anchors in original preserved in candidate (Rust trimtok_fast)."""
+    return float(_FAST.score_anchor_preservation(original, candidate))
 
 
 import threading as _threading
@@ -472,58 +445,19 @@ def check_command_thrash(session_id: str, cmd: str, output: str, exit_code: int)
         return None
 
 
-_SOURCE_CODE_EXTS = frozenset({
-    ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
-    ".rs", ".go", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp",
-    ".java", ".kt", ".swift", ".cs", ".rb", ".php", ".scala"
-})
-
-_HOTSPOT_PY_RE = re.compile(r'File "([^"]+)", line (\d+)')
-_HOTSPOT_GENERIC_RE = re.compile(
-    r'(?:^|[\s\(\[\'"])((?:[a-zA-Z]:[\\/]|/|[a-zA-Z0-9_\-\.]+)[a-zA-Z0-9_\-\./\\]+\.([a-zA-Z0-9_]+)):(\d+)(?::\d+)?'
-)
-
-
 def extract_traceback_hotspots(text: str, max_files: int = 5) -> dict[str, list[int]]:
-    """Extract (file_path, line_no) failure hotspots from traceback/compiler output.
-
-    Pure stdlib, sub-millisecond regex scanner. Returns mapping of normalized
-    path -> sorted list of line numbers, bounded by `max_files`.
-    """
+    """Extract (file_path, line_no) failure hotspots from traceback/compiler output (Rust trimtok_fast)."""
     if not text or not isinstance(text, str):
         return {}
-    # Cheap prefilter: if no line numbers or file markers exist, skip scanning
-    if "line " not in text and ":" not in text:
+    hits = _FAST.extract_traceback_hotspot_hits(text)
+    if not hits:
         return {}
-
     found: dict[str, set[int]] = {}
-
-    # Pass 1: Python-style File "path", line N
-    for m in _HOTSPOT_PY_RE.finditer(text):
-        p, ln = m.group(1).strip(), m.group(2)
-        _, ext = os.path.splitext(p)
-        if ext.lower() in _SOURCE_CODE_EXTS:
-            norm_p = os.path.normcase(os.path.normpath(p))
-            try:
-                found.setdefault(norm_p, set()).add(int(ln))
-            except (ValueError, TypeError):
-                pass
-            if len(found) >= max_files:
-                break
-
-    # Pass 2: Compiler/pytest-style path.ext:line[:col]
-    if len(found) < max_files:
-        for m in _HOTSPOT_GENERIC_RE.finditer(text):
-            p, ext, ln = m.group(1).strip(), "." + m.group(2).lower(), m.group(3)
-            if ext in _SOURCE_CODE_EXTS:
-                norm_p = os.path.normcase(os.path.normpath(p))
-                try:
-                    found.setdefault(norm_p, set()).add(int(ln))
-                except (ValueError, TypeError):
-                    pass
-                if len(found) >= max_files:
-                    break
-
+    for p, ln in hits:
+        norm_p = os.path.normcase(os.path.normpath(p))
+        if norm_p not in found and len(found) >= max_files:
+            continue
+        found.setdefault(norm_p, set()).add(int(ln))
     return {p: sorted(lines)[:10] for p, lines in list(found.items())[:max_files]}
 
 
