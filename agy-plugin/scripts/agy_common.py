@@ -24,7 +24,7 @@ INITIAL_TAIL_BYTES = 262_144
 MAX_TAIL_BYTES = 2_097_152
 MAX_CONV_FILES = 200
 PRUNE_KEEP_CONVS = 100
-MAX_TRACKED_READS = 40
+MAX_TRACKED_READS = 80
 MAX_TRACKED_SEARCHES = 30
 
 
@@ -357,6 +357,7 @@ def resolve_transcript_candidates(transcript_path: str = "", conv_id: str = "") 
                 existing.append(p)
         except OSError:
             continue
+    existing.sort(key=_safe_mtime, reverse=True)
     return existing
 
 

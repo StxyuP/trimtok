@@ -22,6 +22,7 @@ const DEFAULT_MAX_BYTES: i64 = 8800;
 const DEFAULT_COMPRESS_TIMEOUT_MS: i64 = 1500;
 const DEFAULT_STREAM_AFTER_MS: i64 = 2000;
 const DEFAULT_STREAM_MAX_BYTES: i64 = 6400;
+const DEFAULT_TIER0_MIN_CHARS: i64 = 3072;
 
 const PRELUDE_CMDS: &[&str] = &[
     "cd",
@@ -109,9 +110,61 @@ pub fn normalize_terminal_output(raw: &str) -> String {
     out.join("\n")
 }
 
+/// Strictly-exact lossless Tier-0 adjacent-repeat fold.
+/// Skips diffs (`diff --git` / `@@ `), JSON (`{`/`[` leading char), and `TRIMTOK_KEEP:` lines.
+/// Collapses only exact adjacent duplicate lines (trimmed match, run >= 3, trimmed key len >= 12)
+/// into `<line>\n[repeated {run-1}x]`, emitting only when `after.len() + 40 <= before.len()`.
+pub fn tier0_exact_repeat_fold(text: &str) -> Option<String> {
+    let trimmed_start = text.trim_start();
+    if trimmed_start.starts_with('{') || trimmed_start.starts_with('[') {
+        return None;
+    }
+    if text.contains("diff --git") || text.lines().any(|l| l.starts_with("@@ ")) {
+        return None;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let key = line.trim();
+        if line.contains("TRIMTOK_KEEP:") || key.chars().count() < 12 {
+            out.push(line.to_string());
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < lines.len()
+            && !lines[j].contains("TRIMTOK_KEEP:")
+            && lines[j].trim() == key
+        {
+            j += 1;
+        }
+        let run = j - i;
+        if run >= 3 {
+            out.push(line.to_string());
+            out.push(format!("[repeated {}x]", run - 1));
+            i = j;
+        } else {
+            out.push(line.to_string());
+            i += 1;
+        }
+    }
+    let folded = out.join("\n");
+    if folded.len() + 40 <= text.len() {
+        Some(folded)
+    } else {
+        None
+    }
+}
+
 /// Parse the `# __tt_meta__ {...}` header line and return `raw_cmd`.
 fn parse_raw_cmd(script_text: &str) -> String {
-    let first = script_text.lines().next().unwrap_or("");
+    let first = script_text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}');
     let Some(rest) = first.strip_prefix("# __tt_meta__ ") else {
         return String::new();
     };
@@ -356,6 +409,8 @@ fn delegate_compress_stdin(
     raw_combined: &str,
 ) -> Option<String> {
     use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
     use std::thread;
     use std::time::Duration;
 
@@ -373,17 +428,37 @@ fn delegate_compress_stdin(
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    let cancel = Arc::new(AtomicBool::new(false));
     let stdin_writer = child.stdin.take().map(|mut stdin| {
         let buf = raw_combined.as_bytes().to_vec();
+        let cancel_w = Arc::clone(&cancel);
         thread::spawn(move || {
-            let _ = stdin.write_all(&buf);
+            for chunk in buf.chunks(8192) {
+                if cancel_w.load(Ordering::Relaxed) {
+                    break;
+                }
+                if stdin.write_all(chunk).is_err() {
+                    break;
+                }
+            }
         })
     });
+    let (out_tx, out_rx) = mpsc::sync_channel::<Vec<u8>>(1);
     let stdout_reader = child.stdout.take().map(|mut stdout| {
+        let cancel_r = Arc::clone(&cancel);
         thread::spawn(move || {
             let mut out = Vec::new();
-            let _ = stdout.read_to_end(&mut out);
-            out
+            let mut tmp = [0u8; 8192];
+            loop {
+                if cancel_r.load(Ordering::Relaxed) {
+                    break;
+                }
+                match stdout.read(&mut tmp) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => out.extend_from_slice(&tmp[..n]),
+                }
+            }
+            let _ = out_tx.send(out);
         })
     });
     let status = loop {
@@ -391,15 +466,25 @@ fn delegate_compress_stdin(
             Ok(Some(st)) => break st,
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    cancel.store(true, Ordering::Relaxed);
                     let _ = child.kill();
                     let _ = child.wait();
+                    if let Some(h) = stdin_writer {
+                        let _ = h.join();
+                    }
+                    let _ = out_rx.recv_timeout(Duration::from_millis(200));
                     return None;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
+                cancel.store(true, Ordering::Relaxed);
                 let _ = child.kill();
                 let _ = child.wait();
+                if let Some(h) = stdin_writer {
+                    let _ = h.join();
+                }
+                let _ = out_rx.recv_timeout(Duration::from_millis(200));
                 return None;
             }
         }
@@ -408,7 +493,13 @@ fn delegate_compress_stdin(
         let _ = h.join();
     }
     let out_bytes = stdout_reader
-        .and_then(|h| h.join().ok())
+        .and_then(|h| {
+            let res = out_rx.recv_timeout(Duration::from_millis(500)).ok();
+            if res.is_some() {
+                let _ = h.join();
+            }
+            res
+        })
         .unwrap_or_default();
     if !status.success() {
         return None;
@@ -433,10 +524,46 @@ fn cleanup_script(script: &Path) {
     }
 }
 
-/// Spawn a reader thread forwarding child pipe chunks into a shared channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StreamKind {
+    Stdout,
+    Stderr,
+}
+
+struct StreamResult {
+    exit_code: i32,
+    raw_out: Vec<u8>,
+    raw_err: Vec<u8>,
+    flushed_out_raw: usize,
+    flushed_err_raw: usize,
+    streamed: bool,
+    stream_capped: bool,
+}
+
+/// Decode stdout and stderr separately and join without mashing incomplete lines.
+fn combine_streams(out_bytes: &[u8], err_bytes: &[u8]) -> String {
+    let out_s = String::from_utf8_lossy(out_bytes);
+    let err_s = String::from_utf8_lossy(err_bytes);
+    if out_s.is_empty() {
+        return err_s.into_owned();
+    }
+    if err_s.is_empty() {
+        return out_s.into_owned();
+    }
+    let mut combined = String::with_capacity(out_s.len() + err_s.len() + 1);
+    combined.push_str(&out_s);
+    if !combined.ends_with('\n') {
+        combined.push('\n');
+    }
+    combined.push_str(&err_s);
+    combined
+}
+
+/// Spawn a reader thread forwarding tagged child pipe chunks into a shared channel.
 fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
     mut reader: R,
-    tx: std::sync::mpsc::Sender<Vec<u8>>,
+    kind: StreamKind,
+    tx: std::sync::mpsc::Sender<(StreamKind, Vec<u8>)>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
@@ -444,7 +571,7 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
+                    if tx.send((kind, buf[..n].to_vec())).is_err() {
                         break;
                     }
                 }
@@ -453,19 +580,21 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
     })
 }
 
-/// Flush complete normalized lines up to `max_bytes`, keeping any partial tail buffered.
-fn flush_stream_lines(
+/// Flush complete normalized `\n`-terminated lines for one stream up to `max_bytes`,
+/// writing emitted bytes to `sink` and tracking exact raw bytes consumed.
+fn flush_stream_lines_to<W: Write>(
     pending: &mut Vec<u8>,
+    flushed_raw: &mut usize,
     streamed_bytes: &mut usize,
     max_bytes: usize,
     capped: &mut bool,
     flush_eof: bool,
+    sink: &mut W,
 ) {
     if *capped {
         pending.clear();
         return;
     }
-    let mut out = io::stdout().lock();
     loop {
         let split_at = if let Some(pos) = pending.iter().position(|&b| b == b'\n') {
             Some(pos + 1)
@@ -477,8 +606,8 @@ fn flush_stream_lines(
         let Some(end) = split_at else {
             break;
         };
-        let chunk: Vec<u8> = pending.drain(..end).collect();
-        let line_raw = String::from_utf8_lossy(&chunk);
+        let chunk = &pending[..end];
+        let line_raw = String::from_utf8_lossy(chunk);
         let mut norm = normalize_terminal_output(&line_raw);
         if flush_eof && !norm.is_empty() && !norm.ends_with('\n') {
             norm.push('\n');
@@ -488,38 +617,50 @@ fn flush_stream_lines(
                 "[tt:stream_cap {}B live; buffering remaining output until exit]\n",
                 *streamed_bytes
             );
-            let _ = out.write_all(notice.as_bytes());
-            let _ = out.flush();
+            let _ = sink.write_all(notice.as_bytes());
+            let _ = sink.flush();
             *capped = true;
             pending.clear();
             break;
         }
+        pending.drain(..end);
+        *flushed_raw += end;
         if !norm.is_empty() {
-            let _ = out.write_all(norm.as_bytes());
-            let _ = out.flush();
+            let _ = sink.write_all(norm.as_bytes());
+            let _ = sink.flush();
             *streamed_bytes += norm.len();
         }
     }
 }
 
-/// Run child while capturing all raw bytes and switching to live streaming after `stream_after_ms`.
+/// Run child while capturing per-stream raw bytes and switching to live streaming after `stream_after_ms`.
 fn run_child_with_streaming(
     mut cmd: Command,
     stream_after_ms: u64,
     stream_max_bytes: usize,
-) -> io::Result<(i32, Vec<u8>, bool, bool)> {
+) -> io::Result<StreamResult> {
     use std::sync::mpsc;
     use std::time::Duration;
 
     let mut child = cmd.spawn()?;
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let r_out = child.stdout.take().map(|s| spawn_pipe_reader(s, tx.clone()));
-    let r_err = child.stderr.take().map(|s| spawn_pipe_reader(s, tx.clone()));
+    let (tx, rx) = mpsc::channel::<(StreamKind, Vec<u8>)>();
+    let r_out = child
+        .stdout
+        .take()
+        .map(|s| spawn_pipe_reader(s, StreamKind::Stdout, tx.clone()));
+    let r_err = child
+        .stderr
+        .take()
+        .map(|s| spawn_pipe_reader(s, StreamKind::Stderr, tx.clone()));
     drop(tx);
 
     let start = Instant::now();
-    let mut raw_bytes: Vec<u8> = Vec::new();
-    let mut pending: Vec<u8> = Vec::new();
+    let mut raw_out: Vec<u8> = Vec::new();
+    let mut raw_err: Vec<u8> = Vec::new();
+    let mut pending_out: Vec<u8> = Vec::new();
+    let mut pending_err: Vec<u8> = Vec::new();
+    let mut flushed_out_raw: usize = 0;
+    let mut flushed_err_raw: usize = 0;
     let mut streaming = false;
     let mut stream_capped = false;
     let mut streamed_bytes: usize = 0;
@@ -527,11 +668,42 @@ fn run_child_with_streaming(
     let mut exit_code: Option<i32> = None;
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(chunk) => {
-                raw_bytes.extend_from_slice(&chunk);
+            Ok((StreamKind::Stdout, chunk)) => {
+                raw_out.extend_from_slice(&chunk);
                 if streaming && !stream_capped {
-                    pending.extend_from_slice(&chunk);
-                    flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, false);
+                    pending_out.extend_from_slice(&chunk);
+                    let mut out = io::stdout().lock();
+                    flush_stream_lines_to(
+                        &mut pending_out,
+                        &mut flushed_out_raw,
+                        &mut streamed_bytes,
+                        stream_max_bytes,
+                        &mut stream_capped,
+                        false,
+                        &mut out,
+                    );
+                    if stream_capped {
+                        pending_err.clear();
+                    }
+                }
+            }
+            Ok((StreamKind::Stderr, chunk)) => {
+                raw_err.extend_from_slice(&chunk);
+                if streaming && !stream_capped {
+                    pending_err.extend_from_slice(&chunk);
+                    let mut out = io::stdout().lock();
+                    flush_stream_lines_to(
+                        &mut pending_err,
+                        &mut flushed_err_raw,
+                        &mut streamed_bytes,
+                        stream_max_bytes,
+                        &mut stream_capped,
+                        false,
+                        &mut out,
+                    );
+                    if stream_capped {
+                        pending_out.clear();
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -553,8 +725,33 @@ fn run_child_with_streaming(
             && start.elapsed() >= Duration::from_millis(stream_after_ms)
         {
             streaming = true;
-            pending.extend_from_slice(&raw_bytes);
-            flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, false);
+            pending_out.extend_from_slice(&raw_out);
+            pending_err.extend_from_slice(&raw_err);
+            let mut out = io::stdout().lock();
+            flush_stream_lines_to(
+                &mut pending_out,
+                &mut flushed_out_raw,
+                &mut streamed_bytes,
+                stream_max_bytes,
+                &mut stream_capped,
+                false,
+                &mut out,
+            );
+            if !stream_capped {
+                flush_stream_lines_to(
+                    &mut pending_err,
+                    &mut flushed_err_raw,
+                    &mut streamed_bytes,
+                    stream_max_bytes,
+                    &mut stream_capped,
+                    false,
+                    &mut out,
+                );
+            }
+            if stream_capped {
+                pending_out.clear();
+                pending_err.clear();
+            }
         }
     }
 
@@ -564,10 +761,40 @@ fn run_child_with_streaming(
     if let Some(h) = r_err {
         let _ = h.join();
     }
-    if streaming && !stream_capped && !pending.is_empty() {
-        flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, true);
+    if streaming && !stream_capped {
+        let mut out = io::stdout().lock();
+        if !pending_out.is_empty() {
+            flush_stream_lines_to(
+                &mut pending_out,
+                &mut flushed_out_raw,
+                &mut streamed_bytes,
+                stream_max_bytes,
+                &mut stream_capped,
+                true,
+                &mut out,
+            );
+        }
+        if !stream_capped && !pending_err.is_empty() {
+            flush_stream_lines_to(
+                &mut pending_err,
+                &mut flushed_err_raw,
+                &mut streamed_bytes,
+                stream_max_bytes,
+                &mut stream_capped,
+                true,
+                &mut out,
+            );
+        }
     }
-    Ok((exit_code.unwrap_or(1), raw_bytes, streaming, stream_capped))
+    Ok(StreamResult {
+        exit_code: exit_code.unwrap_or(1),
+        raw_out,
+        raw_err,
+        flushed_out_raw,
+        flushed_err_raw,
+        streamed: streaming,
+        stream_capped,
+    })
 }
 
 /// Execute `trimtok-hook run <script> [cwd]` and return the child process exit code.
@@ -588,18 +815,22 @@ pub fn main_run(args: &[String]) -> i32 {
     let raw_cmd = parse_raw_cmd(&script_text);
     let stream_after_ms = env_int("TRIMTOK_AGY_STREAM_AFTER_MS", DEFAULT_STREAM_AFTER_MS, 0) as u64;
     let stream_max_bytes = env_int("TRIMTOK_AGY_STREAM_MAX_BYTES", DEFAULT_STREAM_MAX_BYTES, 0) as usize;
-    let (exit_code, raw_bytes, streamed, stream_capped) =
-        match run_child_with_streaming(build_command(&script, &raw_cmd, cwd), stream_after_ms, stream_max_bytes) {
-            Ok(v) => v,
-            Err(err) => {
-                cleanup_script(&script);
-                eprintln!("trimtok: cannot start command: {}", err);
-                return 1;
-            }
-        };
-    let raw_combined = String::from_utf8_lossy(&raw_bytes).into_owned();
+    let res = match run_child_with_streaming(
+        build_command(&script, &raw_cmd, cwd),
+        stream_after_ms,
+        stream_max_bytes,
+    ) {
+        Ok(v) => v,
+        Err(err) => {
+            cleanup_script(&script);
+            eprintln!("trimtok: cannot start command: {}", err);
+            return 1;
+        }
+    };
+    let exit_code = res.exit_code;
+    let raw_combined = combine_streams(&res.raw_out, &res.raw_err);
     let started = Instant::now();
-    if streamed && !stream_capped {
+    if res.streamed && !res.stream_capped {
         let cmd_name = command_name(&script_text, &raw_cmd);
         let before_chars = char_len(&raw_combined) as i64;
         log_agy_event(&AgyEvent {
@@ -616,22 +847,80 @@ pub fn main_run(args: &[String]) -> i32 {
         cleanup_script(&script);
         return exit_code;
     }
-    let normalized = normalize_terminal_output(&raw_combined);
+
     let min_chars = env_int("TRIMTOK_AGY_MIN_CHARS", DEFAULT_MIN_CHARS, 0) as usize;
     let max_bytes = env_int("TRIMTOK_AGY_MAX_BYTES", DEFAULT_MAX_BYTES, 0) as usize;
+
+    if res.stream_capped {
+        let unstreamed_tail = combine_streams(
+            &res.raw_out[res.flushed_out_raw..],
+            &res.raw_err[res.flushed_err_raw..],
+        );
+        let tail_norm = normalize_terminal_output(&unstreamed_tail);
+        let tail_exceeds_cap = max_bytes > 0 && tail_norm.len() > max_bytes;
+        if char_len(&tail_norm) < min_chars && !tail_exceeds_cap {
+            let cmd_name = command_name(&script_text, &raw_cmd);
+            let before_chars = char_len(&unstreamed_tail.replace("\r\n", "\n")) as i64;
+            let after_chars = char_len(&tail_norm) as i64;
+            write_stdout_line(&tail_norm);
+            log_agy_event(&AgyEvent {
+                hook: "terminal",
+                cmd: &cmd_name,
+                gate: "passthrough_stream",
+                before: before_chars,
+                after: after_chars,
+                ms: started.elapsed().as_secs_f64() * 1000.0,
+                kind: None,
+                shape: "mixed",
+                reason: Some("stream_cap_tail"),
+            });
+            cleanup_script(&script);
+            return exit_code;
+        }
+        let flushed_bytes = res.flushed_out_raw + res.flushed_err_raw;
+        let final_out = match delegate_compress_stdin(&script, exit_code, &unstreamed_tail) {
+            Some(compressed) => {
+                if flushed_bytes > 0 {
+                    format!(
+                        "[tt:stream_tail {}B live already printed above]\n{}",
+                        flushed_bytes, compressed
+                    )
+                } else {
+                    compressed
+                }
+            }
+            None => tail_norm,
+        };
+        cleanup_script(&script);
+        write_stdout_line(&py_strip(&final_out));
+        return exit_code;
+    }
+
+    let normalized = normalize_terminal_output(&raw_combined);
     let exceeds_cap = max_bytes > 0 && normalized.len() > max_bytes;
 
-    if !stream_capped && char_len(&normalized) < min_chars && !exceeds_cap {
+    if char_len(&normalized) < min_chars && !exceeds_cap {
+        let tier0_min = env_int("TRIMTOK_AGY_TIER0_MIN_CHARS", DEFAULT_TIER0_MIN_CHARS, 0) as usize;
+        let (emitted, tier0_applied) = if tier0_min > 0 && char_len(&normalized) >= tier0_min {
+            match tier0_exact_repeat_fold(&normalized) {
+                Some(folded) => (folded, true),
+                None => (normalized, false),
+            }
+        } else {
+            (normalized, false)
+        };
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         let cmd_name = command_name(&script_text, &raw_cmd);
         let before_chars = char_len(&raw_combined.replace("\r\n", "\n")) as i64;
-        let after_chars = char_len(&normalized) as i64;
-        let (gate, reason) = if after_chars < before_chars {
-            ("ok", Some("ansi_strip"))
+        let after_chars = char_len(&emitted) as i64;
+        let (gate, kind, reason) = if tier0_applied {
+            ("ok", Some("tier0_exact_repeat"), Some("tier0_lossless"))
+        } else if after_chars < before_chars {
+            ("ok", None, Some("ansi_strip"))
         } else {
-            ("passthrough_small", Some("below_min_chars"))
+            ("passthrough_small", None, Some("below_min_chars"))
         };
-        write_stdout_line(&normalized);
+        write_stdout_line(&emitted);
         log_agy_event(&AgyEvent {
             hook: "terminal",
             cmd: &cmd_name,
@@ -639,7 +928,7 @@ pub fn main_run(args: &[String]) -> i32 {
             before: before_chars,
             after: after_chars,
             ms,
-            kind: None,
+            kind,
             shape: "mixed",
             reason,
         });
@@ -675,5 +964,103 @@ mod tests {
         assert!(try_native_argv("pytest -q | Select-Object -First 5").is_none());
         assert!(try_native_argv(r#"python -c "print(\"hi\")""#).is_none());
         assert!(try_native_argv("python -c \"print(`$x)\"").is_none());
+    }
+
+    #[test]
+    fn parse_raw_cmd_strips_utf8_bom() {
+        let script = "\u{feff}# __tt_meta__ {\"raw_cmd\": \"echo ไทย\"}\n";
+        assert_eq!(parse_raw_cmd(script), "echo ไทย");
+    }
+
+    #[test]
+    fn tier0_folds_exact_adjacent_repeats_and_respects_skips() {
+        let line = "INFO service worker heartbeat healthy";
+        let input = std::iter::repeat(line)
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let folded = tier0_exact_repeat_fold(&input).expect("should fold");
+        assert_eq!(folded, format!("{}\n[repeated 4x]", line));
+
+        // JSON skipped
+        let json_in = format!("{{\n{}\n}}", input);
+        assert!(tier0_exact_repeat_fold(&json_in).is_none());
+
+        // Diff skipped
+        let diff_in = format!("diff --git a/x b/x\n@@ -1 +1 @@\n{}", input);
+        assert!(tier0_exact_repeat_fold(&diff_in).is_none());
+
+        // TRIMTOK_KEEP lines never folded
+        let keep_line = "TRIMTOK_KEEP: exact repeated marker line";
+        let keep_in = std::iter::repeat(keep_line)
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(tier0_exact_repeat_fold(&keep_in).is_none());
+
+        // Short (<12 char) lines never folded
+        let short_in = std::iter::repeat("short line")
+            .take(10)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(tier0_exact_repeat_fold(&short_in).is_none());
+    }
+
+    #[test]
+    fn per_stream_utf8_buffer_keeps_split_thai_intact() {
+        let thai_line = "ทดสอบภาษาไทย\n";
+        let bytes = thai_line.as_bytes();
+        let err_line = "ERR_STREAM_LINE\n";
+        let mut pending_out = Vec::new();
+        let mut pending_err = Vec::new();
+        let mut flushed_out = 0usize;
+        let mut flushed_err = 0usize;
+        let mut streamed_bytes = 0usize;
+        let mut capped = false;
+        let mut sink = Vec::new();
+
+        // Split mid-codepoint in a 3-byte Thai UTF-8 sequence.
+        pending_out.extend_from_slice(&bytes[..2]);
+        flush_stream_lines_to(
+            &mut pending_out,
+            &mut flushed_out,
+            &mut streamed_bytes,
+            6400,
+            &mut capped,
+            false,
+            &mut sink,
+        );
+        assert!(sink.is_empty());
+        assert_eq!(flushed_out, 0);
+
+        pending_err.extend_from_slice(err_line.as_bytes());
+        flush_stream_lines_to(
+            &mut pending_err,
+            &mut flushed_err,
+            &mut streamed_bytes,
+            6400,
+            &mut capped,
+            false,
+            &mut sink,
+        );
+
+        pending_out.extend_from_slice(&bytes[2..]);
+        flush_stream_lines_to(
+            &mut pending_out,
+            &mut flushed_out,
+            &mut streamed_bytes,
+            6400,
+            &mut capped,
+            false,
+            &mut sink,
+        );
+
+        assert!(!capped);
+        assert_eq!(flushed_out, bytes.len());
+        assert_eq!(flushed_err, err_line.len());
+        assert_eq!(
+            String::from_utf8(sink).expect("valid utf-8"),
+            format!("{}{}", err_line, thai_line)
+        );
     }
 }

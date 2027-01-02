@@ -24,7 +24,7 @@ pub const MAX_TAIL_BYTES: u64 = 2_097_152;
 pub const MAX_CONV_FILES: usize = 200;
 pub const PRUNE_KEEP_CONVS: usize = 100;
 #[allow(dead_code)] // mirrored from agy_common for completeness
-pub const MAX_TRACKED_READS: usize = 40;
+pub const MAX_TRACKED_READS: usize = 80;
 pub const MAX_TRACKED_SEARCHES: usize = 30;
 
 // ---------------------------------------------------------------------------
@@ -883,7 +883,17 @@ pub fn atomic_write_json(path: &Path, data: &Value) {
     let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), ns));
     let text = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
     if fs::write(&tmp, text.as_bytes()).is_ok() {
-        if fs::rename(&tmp, path).is_err() {
+        let mut renamed = false;
+        for attempt in 0..5 {
+            if fs::rename(&tmp, path).is_ok() {
+                renamed = true;
+                break;
+            }
+            if attempt < 4 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        if !renamed {
             let _ = fs::remove_file(&tmp);
         }
     } else {
@@ -1120,7 +1130,7 @@ pub fn resolve_transcript_candidates(transcript_path: &str, conv_id: &str) -> Ve
     }
 
     let mut seen: Vec<String> = Vec::new();
-    let mut existing: Vec<String> = Vec::new();
+    let mut existing: Vec<(f64, String)> = Vec::new();
     for p in candidates {
         if p.is_empty() {
             continue;
@@ -1132,10 +1142,11 @@ pub fn resolve_transcript_candidates(transcript_path: &str, conv_id: &str) -> Ve
         seen.push(norm);
         let path = Path::new(&p);
         if path.is_file() && fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false) {
-            existing.push(p);
+            existing.push((safe_mtime(path), p));
         }
     }
-    existing
+    existing.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    existing.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Tail-read the transcript JSONL (256 KB, doubling to 2 MB) for the newest

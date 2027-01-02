@@ -65,22 +65,31 @@ fn skip_re() -> &'static Regex {
 
 fn git_commit_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"git\s+commit").expect("git commit regex"))
+    RE.get_or_init(|| Regex::new(r"(?i)\bgit\s+commit\b").expect("git commit regex"))
+}
+
+fn git_commit_msg_flag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)\s(?:-m|--message)(?:$|\s|=|"|')"#)
+            .expect("git commit msg flag regex")
+    })
 }
 
 /// `SKIP_RE.search(command)` including the negative lookahead: a `git commit`
-/// only skips the wrap when the rest of that line has no `-m`.
+/// only skips the wrap when the rest of that command segment has no standalone
+/// `-m` / `--message` flag token.
 fn skip_matches(command: &str) -> bool {
     if skip_re().is_match(command) {
         return true;
     }
     for m in git_commit_re().find_iter(command) {
         let rest = &command[m.end()..];
-        let line_rest = match rest.find('\n') {
+        let line_rest = match rest.find(|c| matches!(c, '\n' | ';' | '&' | '|')) {
             Some(idx) => &rest[..idx],
             None => rest,
         };
-        if !line_rest.contains("-m") {
+        if !git_commit_msg_flag_re().is_match(line_rest) {
             return true;
         }
     }
@@ -168,7 +177,7 @@ fn write_script(command: &str, session_id: &str, transcript_path: &str) -> PathB
     #[cfg(windows)]
     let (body, name) = (
         format!(
-            "# __tt_meta__ {}\n$ErrorActionPreference = 'Continue'\n$global:LASTEXITCODE = $null\n$__tt_ok = $true\n. {{\n{}\n$__tt_ok = $?\n}} | Out-Default\n$__tt_code = 0\nif (-not $__tt_ok) {{ $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}\nelseif ($LASTEXITCODE -ne $null) {{ $__tt_code = $LASTEXITCODE }}\nexit $__tt_code\n",
+            "# __tt_meta__ {}\n$ErrorActionPreference = 'Continue'\n$global:LASTEXITCODE = $null\n$__tt_ok = $true\n. {{\ntry {{\n{}\n}} finally {{\n$__tt_ok = $?\n}}\n}} | Out-Default\n$__tt_code = 0\nif (-not $__tt_ok) {{ $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}\nelseif ($LASTEXITCODE -ne $null) {{ $__tt_code = $LASTEXITCODE }}\nexit $__tt_code\n",
             meta, command
         ),
         format!("{}.ps1", stamp),
@@ -180,10 +189,16 @@ fn write_script(command: &str, session_id: &str, transcript_path: &str) -> PathB
     );
     let path = script_dir().join(name);
     #[cfg(windows)]
-    let bytes = body.replace('\n', "\r\n");
+    let bytes = {
+        let crlf = body.replace('\n', "\r\n");
+        let mut out = Vec::with_capacity(3 + crlf.len());
+        out.extend_from_slice(b"\xef\xbb\xbf");
+        out.extend_from_slice(crlf.as_bytes());
+        out
+    };
     #[cfg(not(windows))]
-    let bytes = body;
-    let _ = fs::write(&path, bytes.as_bytes());
+    let bytes = body.into_bytes();
+    let _ = fs::write(&path, &bytes);
     path
 }
 

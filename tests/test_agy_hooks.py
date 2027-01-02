@@ -515,6 +515,193 @@ class TestAgyHooks(unittest.TestCase):
         self.assertIn("[tt:stream_cap", buf.getvalue())
         self.assertIn("TAIL_END", raw)
 
+    def test_wrapper_script_has_utf8_bom_thai_and_early_return_exit_code(self) -> None:
+        """Verify Windows wrapper writes UTF-8 BOM, preserves Thai, and catches failed cmdlet before return."""
+        import agy_pre_tool_use as pre_tool
+        import agy_run_compressed as runner
+        import subprocess
+
+        if os.name != "nt":
+            self.skipTest("PowerShell wrapper check is Windows-only")
+
+        thai_script = pre_tool._write_script("Write-Output 'ทดสอบภาษาไทย'")
+        try:
+            raw = thai_script.read_bytes()
+            self.assertTrue(raw.startswith(b"\xef\xbb\xbf"), f"missing UTF-8 BOM: {raw[:8]!r}")
+            parsed = runner._parse_meta(thai_script.read_text(encoding="utf-8"))
+            self.assertIn("ทดสอบภาษาไทย", parsed.get("raw_cmd", ""))
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(thai_script)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("ทดสอบภาษาไทย", proc.stdout)
+        finally:
+            thai_script.unlink(missing_ok=True)
+
+        fail_script = pre_tool._write_script("Get-Item 'C:\\definitely_missing_trimtok_xyz'; return")
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(fail_script)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+        finally:
+            fail_script.unlink(missing_ok=True)
+
+        ok_script = pre_tool._write_script(
+            "Get-Item 'C:\\definitely_missing_trimtok_xyz' -ErrorAction SilentlyContinue; Write-Output 'still_ok'"
+        )
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ok_script)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("still_ok", proc.stdout)
+        finally:
+            ok_script.unlink(missing_ok=True)
+
+    def test_run_with_streaming_thai_split_and_stderr_no_mojibake(self) -> None:
+        """Verify split 3-byte Thai UTF-8 sequences and concurrent stderr stay intact per stream."""
+        import agy_run_compressed as runner
+        import io
+        from contextlib import redirect_stdout
+
+        code = (
+            "import sys, time\n"
+            "b = 'ทดสอบภาษาไทย\\n'.encode('utf-8')\n"
+            "sys.stdout.buffer.write(b[:2]); sys.stdout.buffer.flush()\n"
+            "sys.stderr.write('ERR_MID_LINE\\n'); sys.stderr.flush()\n"
+            "time.sleep(0.20)\n"
+            "sys.stdout.buffer.write(b[2:]); sys.stdout.buffer.flush()\n"
+            "time.sleep(0.10)\n"
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc, raw, streamed, capped = runner._run_with_streaming(
+                [sys.executable, "-c", code], None, stream_after_ms=60, stream_max_bytes=6400
+            )
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertTrue(streamed)
+        self.assertFalse(capped)
+        self.assertNotIn("\ufffd", out)
+        self.assertNotIn("\ufffd", raw)
+        self.assertIn("ทดสอบภาษาไทย", out)
+        self.assertIn("ERR_MID_LINE", out)
+        self.assertEqual(out.count("ทดสอบภาษาไทย"), 1)
+
+    def test_stream_cap_no_double_print_on_7kb(self) -> None:
+        """Verify ~7KB output capped during live streaming emits unstreamed tail without duplicating lines."""
+        import agy_pre_tool_use as pre_tool
+        import agy_run_compressed as runner
+        import io
+        from contextlib import redirect_stdout
+
+        runner.DATA_DIR = self.root / ".trimtok"
+        runner.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        emitter = self.root / "emit_7k.py"
+        emitter.write_text(
+            "import time\n"
+            "time.sleep(0.08)\n"
+            "for i in range(100):\n"
+            "    print(f'row-{i:03d}-' + 'x' * 61, flush=True)\n"
+            "time.sleep(0.25)\n"
+            "print('FINAL_TAIL_MARKER', flush=True)\n",
+            encoding="utf-8",
+        )
+        cmd = f'& "{sys.executable}" "{emitter}"' if os.name == "nt" else f'"{sys.executable}" "{emitter}"'
+        script = pre_tool._write_script(cmd)
+
+        buf = io.StringIO()
+        try:
+            with (
+                unittest.mock.patch.object(runner, "STREAM_AFTER_MS", 40),
+                unittest.mock.patch.object(runner, "STREAM_MAX_BYTES", 6400),
+                unittest.mock.patch.object(runner, "MIN_CHARS", 8192),
+                unittest.mock.patch.object(runner, "MAX_INLINE_BYTES", 8800),
+                unittest.mock.patch.object(sys, "argv", ["agy_run_compressed.py", str(script), str(self.root)]),
+                redirect_stdout(buf),
+            ):
+                rc = runner.main()
+        finally:
+            script.unlink(missing_ok=True)
+
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("[tt:stream_cap", out)
+        self.assertIn("FINAL_TAIL_MARKER", out)
+        for i in range(100):
+            self.assertEqual(out.count(f"row-{i:03d}-"), 1, f"row-{i:03d}- duplicated or missing")
+        self.assertEqual(out.count("FINAL_TAIL_MARKER"), 1)
+        rows = [json.loads(ln) for ln in (runner.DATA_DIR / "usage.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual(rows[-1]["gate"], "passthrough_stream")
+        self.assertEqual(rows[-1]["reason"], "stream_cap_tail")
+
+    def test_log_fast_passthrough_stream_telemetry(self) -> None:
+        """Verify _log_fast accepts explicit gate and reason for live streaming telemetry parity."""
+        import agy_run_compressed as runner
+
+        runner.DATA_DIR = self.root / ".trimtok"
+        runner.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        runner._log_fast(
+            "python",
+            1234,
+            0.5,
+            after=1234,
+            gate="passthrough_stream",
+            reason="stream_live",
+        )
+        rows = [json.loads(ln) for ln in (runner.DATA_DIR / "usage.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertEqual(rows[-1]["gate"], "passthrough_stream")
+        self.assertEqual(rows[-1]["reason"], "stream_live")
+        self.assertEqual(rows[-1]["saved"], 0)
+
+    def test_git_commit_skip_requires_standalone_message_flag(self) -> None:
+        """Verify git commit matches -m/--message as standalone flags, not substrings like foo-main."""
+        import agy_pre_tool_use as pre_tool
+
+        for should_skip in (
+            "git commit",
+            "git commit foo-main",
+            "git commit -main",
+            "git commit --amend --no-edit",
+            "git commit --my-flag",
+            "git commit --amend; echo -m",
+        ):
+            self.assertIsNotNone(pre_tool.SKIP_RE.search(should_skip), f"expected skip for {should_skip!r}")
+            res = pre_tool.handle_pre_tool_use(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": f"pytest -q && {should_skip}"}}}
+            )
+            self.assertNotIn("overwrite", res, f"expected unwrapped for pytest && {should_skip!r}")
+
+        for should_allow_wrap in (
+            'git commit -m "fix"',
+            'git commit -m"fix"',
+            'git commit --message "fix"',
+            'git commit --message="fix"',
+            'GIT COMMIT -M "fix"',
+            'git commit -a -m "fix"',
+        ):
+            self.assertIsNone(pre_tool.SKIP_RE.search(should_allow_wrap), f"expected wrap-eligible for {should_allow_wrap!r}")
+            res = pre_tool.handle_pre_tool_use(
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": f"pytest -q && {should_allow_wrap}"}}}
+            )
+            self.assertIn("overwrite", res, f"expected wrapped for pytest && {should_allow_wrap!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

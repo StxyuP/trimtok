@@ -74,7 +74,7 @@ DATA_DIR = resolve_ccr_dir()
 
 def _parse_meta(script_text: str) -> dict[str, str]:
     """Extract JSON metadata embedded in the first comment line of a wrapper script."""
-    first_line = script_text.splitlines()[0] if script_text else ""
+    first_line = script_text.splitlines()[0].lstrip("\ufeff") if script_text else ""
     prefix = "# __tt_meta__ "
     if first_line.startswith(prefix):
         try:
@@ -205,23 +205,33 @@ def _command_name(script_text: str, raw_cmd: str = "") -> str:
     return candidates[-1] if candidates else "powershell"
 
 
-def _log_fast(command: str, before: int, ms: float, after: int | None = None) -> None:
-    """Zero-import telemetry write for small/ANSI-stripped outputs (avoids ~550ms trimtok import)."""
+def _log_fast(
+    command: str,
+    before: int,
+    ms: float,
+    after: int | None = None,
+    *,
+    gate: str | None = None,
+    reason: str | None = None,
+) -> None:
+    """Zero-import telemetry write for small/ANSI-stripped/live-stream outputs (avoids ~550ms trimtok import)."""
     try:
         eff_after = before if after is None else max(0, min(before, after))
         did_strip = eff_after < before
+        eff_gate = gate if gate is not None else ("ok" if did_strip else "passthrough_small")
+        eff_reason = reason if reason is not None else ("ansi_strip" if did_strip else "below_min_chars")
         row = {
             "hook": "terminal",
             "surface": "agy-hook",
             "cmd": command,
             "kind": None,
             "shape": "mixed",
-            "gate": "ok" if did_strip else "passthrough_small",
+            "gate": eff_gate,
             "before": before,
             "after": eff_after,
             "saved": max(0, before - eff_after),
             "hash": "",
-            "reason": "ansi_strip" if did_strip else "below_min_chars",
+            "reason": eff_reason,
             "ms": round(ms, 2),
             "ts": int(time.time()),
             "version": _plugin_version(),
@@ -374,13 +384,26 @@ def _log(command: str, raw: str, stats: dict, ms: float, after_text: str | None 
         pass
 
 
-def _run_with_streaming(
+def _combine_streams(out_bytes: bytes, err_bytes: bytes) -> str:
+    """Decode stdout and stderr separately and join without mashing incomplete lines."""
+    out_s = out_bytes.decode("utf-8", errors="replace")
+    err_s = err_bytes.decode("utf-8", errors="replace")
+    if not out_s:
+        return err_s
+    if not err_s:
+        return out_s
+    if not out_s.endswith("\n"):
+        return f"{out_s}\n{err_s}"
+    return f"{out_s}{err_s}"
+
+
+def _run_with_streaming_tail(
     exec_cmd: list[str],
     cwd: str | None,
     stream_after_ms: int,
     stream_max_bytes: int,
-) -> tuple[int, str, bool, bool]:
-    """Run child process while buffering raw text and live-streaming slow tasks."""
+) -> tuple[int, str, str, int, bool, bool]:
+    """Run child with separate per-stream UTF-8 buffers and return (rc, raw, tail, flushed_raw, streamed, capped)."""
     proc = subprocess.Popen(
         exec_cmd,
         cwd=cwd,
@@ -388,48 +411,53 @@ def _run_with_streaming(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    q: queue.Queue[bytes | None] = queue.Queue()
+    q: queue.Queue[tuple[str, bytes | None]] = queue.Queue()
     open_pipes = 0
 
-    def _pump(pipe: object) -> None:
+    def _pump(tag: str, pipe: object) -> None:
         try:
             if pipe is not None:
                 while True:
                     chunk = pipe.read(4096)  # type: ignore[union-attr]
                     if not chunk:
                         break
-                    q.put(chunk)
+                    q.put((tag, chunk))
         finally:
-            q.put(None)
+            q.put((tag, None))
 
     threads: list[threading.Thread] = []
-    for p in (proc.stdout, proc.stderr):
+    for tag, p in (("stdout", proc.stdout), ("stderr", proc.stderr)):
         if p is not None:
             open_pipes += 1
-            t = threading.Thread(target=_pump, args=(p,), daemon=True)
+            t = threading.Thread(target=_pump, args=(tag, p), daemon=True)
             t.start()
             threads.append(t)
 
     start = time.monotonic()
-    raw_chunks: list[bytes] = []
-    pending = bytearray()
+    raw_out = bytearray()
+    raw_err = bytearray()
+    pending_out = bytearray()
+    pending_err = bytearray()
+    flushed_out_raw = 0
+    flushed_err_raw = 0
     streaming = False
     stream_capped = False
     streamed_bytes = 0
 
-    def _flush_lines(flush_eof: bool = False) -> None:
-        nonlocal streamed_bytes, stream_capped
+    def _flush_buffer(tag: str, flush_eof: bool = False) -> None:
+        nonlocal streamed_bytes, stream_capped, flushed_out_raw, flushed_err_raw
+        pending = pending_out if tag == "stdout" else pending_err
         if stream_capped:
             pending.clear()
             return
         while True:
             nl = pending.find(b"\n")
             if nl != -1:
-                piece = bytes(pending[: nl + 1])
-                del pending[: nl + 1]
+                piece_len = nl + 1
+                piece = bytes(pending[:piece_len])
             elif flush_eof and pending:
+                piece_len = len(pending)
                 piece = bytes(pending)
-                pending.clear()
             else:
                 break
             norm = _normalize_terminal_output(piece.decode("utf-8", errors="replace"))
@@ -442,8 +470,14 @@ def _run_with_streaming(
                 )
                 sys.stdout.flush()
                 stream_capped = True
-                pending.clear()
+                pending_out.clear()
+                pending_err.clear()
                 break
+            del pending[:piece_len]
+            if tag == "stdout":
+                flushed_out_raw += piece_len
+            else:
+                flushed_err_raw += piece_len
             if norm:
                 sys.stdout.write(norm)
                 sys.stdout.flush()
@@ -452,14 +486,20 @@ def _run_with_streaming(
     closed = 0
     while closed < open_pipes or proc.poll() is None:
         try:
-            item = q.get(timeout=0.05)
+            tag, item = q.get(timeout=0.05)
             if item is None:
                 closed += 1
             else:
-                raw_chunks.append(item)
-                if streaming and not stream_capped:
-                    pending.extend(item)
-                    _flush_lines(False)
+                if tag == "stdout":
+                    raw_out.extend(item)
+                    if streaming and not stream_capped:
+                        pending_out.extend(item)
+                        _flush_buffer("stdout", False)
+                else:
+                    raw_err.extend(item)
+                    if streaming and not stream_capped:
+                        pending_err.extend(item)
+                        _flush_buffer("stderr", False)
         except queue.Empty:
             pass
         if (
@@ -469,16 +509,36 @@ def _run_with_streaming(
             and (time.monotonic() - start) * 1000.0 >= stream_after_ms
         ):
             streaming = True
-            for c in raw_chunks:
-                pending.extend(c)
-            _flush_lines(False)
+            pending_out.extend(raw_out)
+            pending_err.extend(raw_err)
+            _flush_buffer("stdout", False)
+            if not stream_capped:
+                _flush_buffer("stderr", False)
 
     rc = proc.wait()
     for t in threads:
         t.join(timeout=1.0)
-    if streaming and not stream_capped and pending:
-        _flush_lines(True)
-    raw_combined = b"".join(raw_chunks).decode("utf-8", errors="replace")
+    if streaming and not stream_capped:
+        if pending_out:
+            _flush_buffer("stdout", True)
+        if not stream_capped and pending_err:
+            _flush_buffer("stderr", True)
+    raw_combined = _combine_streams(bytes(raw_out), bytes(raw_err))
+    unstreamed_tail = _combine_streams(bytes(raw_out[flushed_out_raw:]), bytes(raw_err[flushed_err_raw:]))
+    flushed_raw = flushed_out_raw + flushed_err_raw
+    return rc, raw_combined, unstreamed_tail, flushed_raw, streaming, stream_capped
+
+
+def _run_with_streaming(
+    exec_cmd: list[str],
+    cwd: str | None,
+    stream_after_ms: int,
+    stream_max_bytes: int,
+) -> tuple[int, str, bool, bool]:
+    """Run child process while buffering raw text and live-streaming slow tasks."""
+    rc, raw_combined, _tail, _flushed, streaming, stream_capped = _run_with_streaming_tail(
+        exec_cmd, cwd, stream_after_ms, stream_max_bytes
+    )
     return rc, raw_combined, streaming, stream_capped
 
 
@@ -563,7 +623,7 @@ def main() -> int:
         except ValueError:
             returncode = 1
         try:
-            text = script.read_text(encoding="utf-8")
+            text = script.read_text(encoding="utf-8-sig")
         except OSError:
             text = ""
         raw_combined = sys.stdin.buffer.read().decode("utf-8", errors="replace")
@@ -578,7 +638,7 @@ def main() -> int:
     cwd = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2].strip() else None
     try:
         try:
-            text = script.read_text(encoding="utf-8")
+            text = script.read_text(encoding="utf-8-sig")
         except OSError as exc:
             sys.stderr.write(f"trimtok: cannot read wrapper script: {exc}\n")
             return 1
@@ -602,7 +662,7 @@ def main() -> int:
             exec_cmd = ["sh", str(script)]
 
         try:
-            rc, raw_combined, streamed, stream_capped = _run_with_streaming(
+            rc, raw_combined, unstreamed_tail, flushed_raw, streamed, stream_capped = _run_with_streaming_tail(
                 exec_cmd, cwd, STREAM_AFTER_MS, STREAM_MAX_BYTES
             )
         except OSError as exc:
@@ -611,8 +671,37 @@ def main() -> int:
 
         if streamed and not stream_capped:
             meta_cmd = _command_name(text, raw_cmd=raw_cmd)
-            _log_fast(meta_cmd, len(raw_combined), 0.0, after=len(raw_combined))
+            _log_fast(
+                meta_cmd,
+                len(raw_combined),
+                0.0,
+                after=len(raw_combined),
+                gate="passthrough_stream",
+                reason="stream_live",
+            )
             return int(rc or 0)
+        if stream_capped:
+            tail_norm = _normalize_terminal_output(unstreamed_tail)
+            tail_exceeds = MAX_INLINE_BYTES > 0 and len(tail_norm.encode("utf-8")) > MAX_INLINE_BYTES
+            if len(tail_norm) < MIN_CHARS and not tail_exceeds:
+                if tail_norm and not tail_norm.endswith("\n"):
+                    tail_norm += "\n"
+                sys.stdout.write(tail_norm)
+                sys.stdout.flush()
+                meta_cmd = _command_name(text, raw_cmd=raw_cmd)
+                _log_fast(
+                    meta_cmd,
+                    len(unstreamed_tail.replace("\r\n", "\n")),
+                    0.0,
+                    after=len(tail_norm.rstrip("\n")) if not unstreamed_tail.endswith("\n") else len(tail_norm),
+                    gate="passthrough_stream",
+                    reason="stream_cap_tail",
+                )
+                return int(rc or 0)
+            if flushed_raw > 0:
+                sys.stdout.write(f"[tt:stream_tail {flushed_raw}B live already printed above]\n")
+                sys.stdout.flush()
+            return _compress_and_emit(text, unstreamed_tail, rc)
         return _compress_and_emit(text, raw_combined, rc)
     finally:
         # Clean up ephemeral hook wrapper scripts so temp dir never accumulates clutter.

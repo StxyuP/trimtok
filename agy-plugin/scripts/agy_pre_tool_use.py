@@ -73,7 +73,7 @@ SKIP_RE = re.compile(
     r"\bserve\b|--watch\b|\bwatch\b|tail\s+-f|get-content[^|]*-wait|-wait\b|"
     r"start-process|read-host|\bpause\b|docker\s+run|\bssh\b|\bscp\b|start-job|"
     r"\bnpm\s+(run\s+)?(start|dev)\b|npm\s+init\b|npm\s+login\b|"
-    r"git\s+commit(?![^\n]*-m)|git\s+rebase\s+-i|git\s+add\s+-p|git\s+push\s+--force-with-lease\s*$|"
+    r"\bgit\s+commit\b(?![^\n;&|]*\s(?:-m|--message)(?:$|[\s=;\x22'&|]))|git\s+rebase\s+-i|git\s+add\s+-p|git\s+push\s+--force-with-lease\s*$|"
     r"python3?[^\n]*\s-i\b|(?:^|[;&|]\s*)(?:python|python3|py)\s*$|"
     r"\b(python|python3|py|node|npm|pnpm|git|cargo|go|dotnet)\s+(--version|-v|-V)\s*$|"
     r"while\s*\(|for\s*\(\s*;\s*;\s*\)"
@@ -162,8 +162,11 @@ def _write_script(command: str, *, session_id: str = "", transcript_path: str = 
             "$global:LASTEXITCODE = $null\n"
             "$__tt_ok = $true\n"
             ". {\n"
+            "try {\n"
             f"{command}\n"
+            "} finally {\n"
             "$__tt_ok = $?\n"
+            "}\n"
             "} | Out-Default\n"
             "$__tt_code = 0\n"
             "if (-not $__tt_ok) { $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { $LASTEXITCODE } else { 1 } }\n"
@@ -171,10 +174,11 @@ def _write_script(command: str, *, session_id: str = "", transcript_path: str = 
             "exit $__tt_code\n"
         )
         path = _script_dir() / f"{stamp}.ps1"
+        path.write_text(body, encoding="utf-8-sig")
     else:
         body = f"# __tt_meta__ {meta}\n{command}\n"
         path = _script_dir() / f"{stamp}.sh"
-    path.write_text(body, encoding="utf-8")
+        path.write_text(body, encoding="utf-8")
     return path
 
 
