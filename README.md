@@ -4,9 +4,9 @@
 
 <p align="center">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10+-blue?style=flat-square" alt="Python 3.10+" /></a>
-  <a href="#benchmarks"><img src="https://img.shields.io/badge/version-6.0.0-22d3ee?style=flat-square" alt="Version 6.0.0" /></a>
+  <a href="#benchmarks"><img src="https://img.shields.io/badge/version-6.1.0-22d3ee?style=flat-square" alt="Version 6.1.0" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/core-Rust_%2B_PyO3-f97316?style=flat-square" alt="Rust Core" /></a>
-  <a href="#benchmarks"><img src="https://img.shields.io/badge/tests-463_Py_%2B_32_Rust-22c55e?style=flat-square" alt="Tests" /></a>
+  <a href="#benchmarks"><img src="https://img.shields.io/badge/tests-480_Py_%2B_51_Rust-22c55e?style=flat-square" alt="Tests" /></a>
   <a href="#architecture"><img src="https://img.shields.io/badge/vault-SQLite_WAL_%2B_Zstd-07405E?style=flat-square" alt="SQLite WAL + Zstd" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-slate?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -119,7 +119,7 @@ E   ValueError: boom_regression
 Thin host adapters talk to a shared Rust + Python core and a single local data directory (`~/.trimtok`):
 
 <p align="center">
-  <img src="docs/architecture-dark.svg" width="100%" alt="trimtok v6.0 architecture: thin host adapters, universal Rust core, local SQLite WAL + Zstd vault, guards, and zero-LLM handoff" />
+  <img src="docs/architecture-dark.svg" width="100%" alt="trimtok v6.1 architecture: thin host adapters, universal Rust core, local SQLite WAL + Zstd vault, guards, and zero-LLM handoff" />
 </p>
 
 Every fold writes the lossless original before emitting a `#ref`. Credentials (`.env`, private keys, `AKIA`, `gh*`, `sk-`, `AIza`, `xox*`, `eyJ`, `Bearer`, key/value secrets via **full linear scan** in Rust), edit patches, and instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) pass through verbatim. `guard-check` stops agents from writing `[tt:...]` stubs back into source files; `prefix_guard` warns before mid-thread edits to prompt-prefix configs at `>=80k` ctx.
@@ -140,16 +140,17 @@ Every fold writes the lossless original before emitting a `#ref`. Credentials (`
 <a id="benchmarks"></a>
 ## Verified Benchmarks
 
-Measured locally on 2026-12-30 (Windows 11, CPython 3.14, Rust `trimtok-core` + `trimtok-hook`):
+Measured locally on 2027-01-02 (`v6.1.0`, Windows 11, CPython 3.14, Rust `trimtok-core` + `trimtok-hook`):
 
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | **32-payload honesty audit** | `python eval/audit_honesty.py` | **72.53% proven** (`823,488 / 1,135,441 chars`), **0 unproven** |
-| **Live latency guard** | `python eval/eval_real.py` | **72.53%** reduction, `0` gate fails, `ms_total 414.8–482.0 ms` (`t-ls-tr 0.5–1.0 ms`) |
-| **Bug-locate accuracy** | `python eval/fix_accuracy.py` | **8 / 8 (100.0%)** at **66.8% saved** (`72,947 → 24,251 tok`) |
+| **Live latency guard** | `python eval/eval_real.py` | **72.53%** reduction, `0` gate fails (`5` policy files verbatim at 0%) |
+| **Bug-locate accuracy** | `python eval/fix_accuracy.py` | **8 / 8 (100.0%)** at **67.3% saved** (`69,105 → 22,572 tok`) |
 | **Decision equivalence** | `python eval/decision_eval.py` | **PASS**: `3 / 3` scenarios, `9 / 9` critical tokens (`91.2%` mean reduction) |
-| **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **32 passed, 0 failed** (`26 trimtok-core`, `6 trimtok-hook`) |
-| **Python regression suite** | `python -m pytest tests/ -q` | **463 passed, 1 skipped** |
+| **Hook parity oracle** | `python rust/hook-parity/check.py` | **183 / 183 identical** across `68` scenarios |
+| **Rust workspace tests** | `cargo test --manifest-path rust/Cargo.toml` | **51 passed, 0 failed** (`31 trimtok-core`, `20 trimtok-hook`) |
+| **Python regression suite** | `python -m pytest tests/ -q` | **480 passed, 1 skipped** |
 
 > Run `python -m trimtok cost --days 7` for end-to-end net tokens (including follow-up reads and `ccr_exec` output) or `python -m trimtok gain --days 7` for per-shape breakdowns. Instruction playbooks deliberately pass through at 0% (`gate=passthrough_policy`).
 

@@ -60,7 +60,7 @@ A wrapped command writes a row like:
 
 ```json
 {"hook":"terminal","surface":"agy-hook","cmd":"git","gate":"ok",
- "before":48120,"after":3120,"saved":45000,"shape":"repeat","version":"5.15.0"}
+ "before":48120,"after":3120,"saved":45000,"shape":"repeat","version":"6.1.0"}
 ```
 
 ## Safety

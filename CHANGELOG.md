@@ -2,6 +2,32 @@
 
 All notable changes to trimtok are documented here.
 
+## [6.1.0] - 2027-01-02
+
+### Added
+- **Native SQLite WAL CCR writer in `trimtok-hook` (`18025ad`, `f19c5d7`).** Added `rust/trimtok-hook/src/ccr.rs` (wire-compatible with `trimtok/ccr.py`, zlib framing `>=1500 B`, 16 KB FTS5 index, incremental auto-vacuum, TTL/entry/byte caps, pinned protection) and a fast-path `open_store` skipping redundant DDL on initialized v2 DBs.
+- **Native `ccr::put` wired into `read_gate.rs` (B2) and `run.rs` (B3) (`f19c5d7`).** Lockfile gate, giant single-line spill guard (`>20 KB`), structured outlines (`.md`/`.json`/`.yaml`/`.toml`), generic non-`.py` outlines (`>=3` symbols), and `inline_cap` (`< min_chars` & `>8.8 KB`) run natively in Rust with CCR `hash` telemetry; `>= min_chars` pre-stores via `ccr::put` with fail-open `<=8800 B` capping.
+- **`trimtok handoff --split` 4-line contract with active background tasks (`2246102`).**
+
+### Changed
+- **Slice A3 pure-text helpers ported to `trimtok-core` (`8f38232`).** Added `rust/trimtok-core/src/text_helpers.rs` (15 helpers bound via `trimtok_fast`), removing Python implementations from `trimtok/{core,signals,dedup}.py`. Differential fuzz: 20,000/20,000 cases, 0 mismatches (mutant discriminated); `TRIMTOK_EXACT_TOKENS=1 rust/parity/check.py`: 32/32 identical.
+- **Hook streaming, UTF-8, and read-gate hardening (`da840e5`, `200c0f3`, `74d2162`, `3647199`, `7eaf873`, `0a9ec17`).** Separate per-stream UTF-8 buffers, live slow-command streaming + PowerShell table flushing, exact lossless Tier-0 repeat folding, BOM-aware wrapper scripts, CRLF exclusion from `ansi_strip`, locked `purge_corrupt`, validated RAM hits, incremental auto-vacuum, JSON field secret redaction, Thai char-count parity, and `Lstart-Lend` outlines.
+
+### Fixed
+- **`eval/fix_accuracy.py` anchor updated for Rust port.** Pointed `core-progress-regex` at `core._is_progress_or_noise` after `_PROGRESS_RE` moved into `trimtok-core/src/text_helpers.rs` (`8/8` locate accuracy, `67.3%` token reduction).
+
+### Verification
+- `cargo test --manifest-path rust/Cargo.toml`: **51 passed, 0 failed** (`31 trimtok-core`, `20 trimtok-hook`).
+- `python rust/hook-parity/check.py`: **183/183 identical** (`68` scenarios, including new spill, `.md`, and `.rs` outline scenarios).
+- `TRIMTOK_EXACT_TOKENS=1 python rust/parity/check.py`: **32/32 identical** (golden `2f321b8`).
+- `python -m pytest -q`: **480 passed, 1 skipped**.
+- 3-run median latency (Windows 11): `pre-invocation`/`pre-tool-use` `150–154 ms -> 28 ms`; `read_gate_*` `207–302 ms -> 40.6–87.2 ms`; `run_inline_cap` `465.1 ms -> 95.6 ms` (incl. child spawn).
+
+## [6.0.0] - 2026-12-30
+
+### Changed
+- **Evergreen README and v6.0.0 release (`4a69205`, `53e8ca1`).** Consolidated README into the lean v6.0.0 edition and aligned `trimtok/_version.py` and `agy-plugin/plugin.json`.
+
 ## [Unreleased]
 
 ### Added

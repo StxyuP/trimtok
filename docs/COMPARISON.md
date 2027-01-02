@@ -15,7 +15,7 @@ before using them to rank anything.
 
 | Project | Layer it works on | Reversible | Model in the hot path | Compute over vault | Claimed saving (as published) |
 | --- | --- | --- | --- | --- | --- |
-| **trimtok** (`v5.15.0`) | Rust core (`trimtok-core` / `trimtok-hook`) + Antigravity & Hermes hooks + CLI + stdio MCP | **Yes** — SQLite WAL + Zstd (`~/.trimtok`, 16 KB-capped FTS5), `#ref` recall | **No** — deterministic rules (200 ms guard) | **Yes** (`ccr_exec` / `python -m trimtok exec`) | 72.53% proven chars on 32-payload corpus (0 unproven chars); see [telemetry](#what-trimtok-actually-measures) |
+| **trimtok** (`v6.1.0`) | Rust core (`trimtok-core` / `trimtok-hook`) + Antigravity & Hermes hooks + CLI + stdio MCP | **Yes** — SQLite WAL + Zstd (`~/.trimtok`, 16 KB-capped FTS5), `#ref` recall | **No** — deterministic rules (200 ms guard) | **Yes** (`ccr_exec` / `python -m trimtok exec`) | 72.53% proven chars on 32-payload corpus (0 unproven chars); see [telemetry](#what-trimtok-actually-measures) |
 | [RTK](https://github.com/rtk-ai/rtk) | Single Rust binary CLI proxy for shell commands | **No** (one-way filter) | **No** | No | 60–90% on common dev commands |
 | [Headroom](https://www.headroomlabs.ai/) | Local HTTP API proxy, wrapper, SDK, or MCP | Partial (via MCP retrieve) | Mixed | No | Up to ~77% input tokens on wrapped traces |
 | [Context-Mode](https://github.com/mksglu/context-mode) | Local sandbox execution + SQLite FTS5 session index plugin | **Yes** (session SQLite index) | **No** | Sandboxed exec | Up to 99% fewer raw bytes in context |
@@ -103,13 +103,13 @@ Synthetic evals and production telemetry are never mixed:
 
 | Source | What it is | Verified Result |
 | --- | --- | --- |
-| `eval/audit_honesty.py` (`v5.15.0`, 2026-12-25) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** proven char reduction (`823,487` chars), **0** unproven chars |
-| `eval/eval_real.py` (`v5.15.0`, 2026-12-25) | Live 200 ms latency guard over corpus | **72.53%** reduction, `0 / 32` guard trips, `5` policy files verbatim at 0% |
-| `eval/fix_accuracy.py` (`v5.15.0`, 2026-12-25) | Bug-locate accuracy over 8 real modules (no LLM) | **8 / 8 (100.0%)**, **65.3%** token reduction (`69,305 → 24,017 tok`) |
-| `eval/decision_eval.py` (`v5.15.0`, 2026-12-25) | Critical action tokens retained | **3 / 3** failure scenarios visible, **9 / 9** tokens retained (`91.2%` mean reduction) |
-| `rust/hook-parity/check.py` (`v5.15.0`, 2026-12-25) | Rust `trimtok-hook` vs Python hook scripts | **166 / 166 identical** across `59` scenarios |
-| `cargo test --manifest-path rust/Cargo.toml` (`v5.15.0`) | Rust workspace unit & contract tests | **27 passed, 0 failed** (`21` `trimtok-core`, `6` `trimtok-hook`) |
-| `python -m pytest tests/ -q` (`v5.15.0`) | Full Python regression suite | **433 passed, 1 skipped** |
+| `eval/audit_honesty.py` (`v6.1.0`, 2027-01-02) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** proven char reduction (`823,488` chars), **0** unproven chars |
+| `eval/eval_real.py` (`v6.1.0`, 2027-01-02) | Live 200 ms latency guard over corpus | **72.53%** reduction, `0 / 32` guard trips, `5` policy files verbatim at 0% |
+| `eval/fix_accuracy.py` (`v6.1.0`, 2027-01-02) | Bug-locate accuracy over 8 real modules (no LLM) | **8 / 8 (100.0%)**, **67.3%** token reduction (`69,105 → 22,572 tok`) |
+| `eval/decision_eval.py` (`v6.1.0`, 2027-01-02) | Critical action tokens retained | **3 / 3** failure scenarios visible, **9 / 9** tokens retained (`91.2%` mean reduction) |
+| `rust/hook-parity/check.py` (`v6.1.0`, 2027-01-02) | Rust `trimtok-hook` vs Python hook scripts | **183 / 183 identical** across `68` scenarios |
+| `cargo test --manifest-path rust/Cargo.toml` (`v6.1.0`) | Rust workspace unit & contract tests | **51 passed, 0 failed** (`31` `trimtok-core`, `20` `trimtok-hook`) |
+| `python -m pytest tests/ -q` (`v6.1.0`) | Full Python regression suite | **480 passed, 1 skipped** |
 | `usage.jsonl` (historical `5.9.8` cohort, 2026-12-01) | Real hook traffic, chars delivered | **19.4%** on 4,008 events |
 | `usage.jsonl` (historical `5.9.4` cohort, 2026-11-15) | Real hook traffic, same method | **33.2%** on 414 events |
 

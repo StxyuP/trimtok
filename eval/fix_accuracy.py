@@ -106,15 +106,17 @@ TASKS = [
     {
         "id": "core-progress-regex",
         "file": "trimtok/core.py",
-        "original": '_PROGRESS_RE = re.compile(',
-        "buggy": '_PROGRESS_RE = re.compile(',
-        "probe": "from trimtok.core import _PROGRESS_RE as r\n"
-                 "assert r.match('- fix the bug') is None, 'a diff line is not a spinner'\n"
-                 "assert r.match('- 40%') is not None",
-        "ask": "a line starting with '- ' followed by text must NOT match the progress regex, but '- 40%' must",
+        "original": "def _is_progress_or_noise(",
+        "buggy": "def _is_progress_or_noise(",
+        "probe": "from trimtok.core import _is_progress_or_noise as f\n"
+                 "assert f('- fix the bug') is False, 'a diff line is not a spinner'\n"
+                 "assert f('- 40%') is True",
+        "ask": "a line starting with '- ' followed by text must NOT match progress/noise, but '- 40%' must",
         "mutate": lambda s: s.replace(
-            '_PROGRESS_RE = re.compile(',
-            '_PROGRESS_RE = re.compile(\n    r"^\\\\s*[-/\\\\\\\\|]"  # BUG: bare dash matches diffs\n)\n_PROGRESS_RE_ORIG = re.compile(', 1),
+            "def _is_progress_or_noise(",
+            "def _is_progress_or_noise(ln: str) -> bool:\n"
+            "    return ln.lstrip().startswith(('-', '/', '\\\\', '|'))  # BUG: bare dash matches diffs\n\n\n"
+            "def _is_progress_or_noise_orig(", 1),
     },
     {
         "id": "toon-cell-pipe",

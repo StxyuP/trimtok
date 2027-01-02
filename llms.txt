@@ -39,20 +39,20 @@ open with the original bytes untouched.
   (`net / all_before`) and `est. runway` (`1 / (1 - w * s)` for `w = 60%–87%`)
   split by surface. `python -m trimtok gain --days 7` breaks down savings by
   shape, tool, and command.
-- Verified locally on 2026-12-25 (`v5.15.0`, Windows 11, CPython 3.14):
-  - `eval/audit_honesty.py`: **72.53% proven** (`823,487 / 1,135,441 chars`),
+- Verified locally on 2027-01-02 (`v6.1.0`, Windows 11, CPython 3.14):
+  - `eval/audit_honesty.py`: **72.53% proven** (`823,488 / 1,135,441 chars`),
     **0 unproven chars**, 0 silent line loss.
   - `eval/eval_real.py`: **72.53%** reduction, `0 / 32` guard trips on idle
     run, `5` policy files verbatim at 0%.
-  - `eval/fix_accuracy.py`: **8 / 8 (100.0%)** locate accuracy at **65.3%**
-    token reduction (`69,305 -> 24,017 tok`).
+  - `eval/fix_accuracy.py`: **8 / 8 (100.0%)** locate accuracy at **67.3%**
+    token reduction (`69,105 -> 22,572 tok`).
   - `eval/decision_eval.py`: **PASS** (`3 / 3` scenarios visible, **9 / 9**
     critical action tokens retained, `91.2%` mean reduction).
-  - `rust/hook-parity/check.py`: **166 / 166 identical** across `59` scenarios.
-  - `cargo test --manifest-path rust/Cargo.toml`: **27 passed, 0 failed**
-    (`21` `trimtok-core`, `6` `trimtok-hook`).
-  - `python -m pytest tests/ -q`: **433 passed, 1 skipped**.
-- Python 3.10+, MIT license, `v5.15.0`. Prebuilt `abi3` binaries for Windows
+  - `rust/hook-parity/check.py`: **183 / 183 identical** across `68` scenarios.
+  - `cargo test --manifest-path rust/Cargo.toml`: **51 passed, 0 failed**
+    (`31` `trimtok-core`, `20` `trimtok-hook`).
+  - `python -m pytest tests/ -q`: **480 passed, 1 skipped**.
+- Python 3.10+, MIT license, `v6.1.0`. Prebuilt `abi3` binaries for Windows
   x86_64, macOS (arm64/x86_64), and Linux x86_64 via GitHub Releases and
   `python scripts/install.py` (with local Cargo fallback).
 

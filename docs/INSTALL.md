@@ -27,7 +27,7 @@ python scripts/install.py
 Useful flags:
 
 ```bash
-python scripts/install.py --tag v5.15.0        # Pin a specific release tag
+python scripts/install.py --tag v6.1.0        # Pin a specific release tag
 python scripts/install.py --no-agy             # Skip Antigravity plugin install
 python scripts/install.py --force-download     # Re-fetch release binaries
 ```
