@@ -1369,6 +1369,81 @@ def build_corpus() -> list[dict]:
             ],
         }
     )
+    sc.append(
+        {
+            "name": "read-gate-single-line-spill-deny-and-retry",
+            "fixtures": [
+                {
+                    "rel": "work/spill.json",
+                    "raw": True,
+                    "lines": ['{"blob":"' + ("x" * 28_000) + '"}\n'],
+                },
+            ],
+            "steps": [
+                {
+                    **_read({"Path": "{SANDBOX}/work/spill.json"}, stepIdx=1),
+                    "expect_contains": ["[trimtok spill guard]", "CCR ref: #c"],
+                },
+                {
+                    **_read({"Path": "{SANDBOX}/work/spill.json"}, stepIdx=2),
+                    "expect_exact": {"decision": "allow"},
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-structured-md-outline",
+            "fixtures": [
+                text_file(
+                    "work/guide.md",
+                    "\n".join(
+                        f"## Section {i}\n" + ("body line content here\n" * 35)
+                        for i in range(1, 45)
+                    ),
+                ),
+            ],
+            "steps": [
+                {
+                    **_read({"Path": "{SANDBOX}/work/guide.md"}, stepIdx=1),
+                    "expect_contains": ["[trimtok auto-skeleton]", "## Section 1", "CCR ref: #c"],
+                },
+                {
+                    **_read({"Path": "{SANDBOX}/work/guide.md"}, stepIdx=2),
+                    "expect_exact": {"decision": "allow"},
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-generic-rust-outline",
+            "fixtures": [
+                text_file(
+                    "work/big.rs",
+                    "\n".join(
+                        f"pub fn func_{i}(x: i32) -> i32 {{\n"
+                        + "".join(
+                            f"    let val_{j} = x + {j}; // computation step detail\n"
+                            for j in range(18)
+                        )
+                        + "    val_0\n}\n"
+                        for i in range(45)
+                    ),
+                ),
+            ],
+            "steps": [
+                {
+                    **_read({"Path": "{SANDBOX}/work/big.rs"}, stepIdx=1),
+                    "expect_contains": ["[trimtok auto-skeleton]", "pub fn func_0", "CCR ref: #c"],
+                },
+                {
+                    **_read({"Path": "{SANDBOX}/work/big.rs"}, stepIdx=2),
+                    "expect_exact": {"decision": "allow"},
+                },
+            ],
+        }
+    )
     return sc
 
 

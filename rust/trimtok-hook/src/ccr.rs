@@ -221,9 +221,32 @@ fn is_lock_error(err: &SqlError) -> bool {
 /// Open and initialize the CCR SQLite database with WAL pragmas and schema compatibility.
 /// Returns `(conn, fts_ok)` or `None` on failure.
 fn open_store(dir: &Path) -> Option<(Connection, bool)> {
-    fs::create_dir_all(dir).ok()?;
     let db_path = dir.join(DB_FILENAME);
+    let exists = db_path.is_file();
+    if !exists {
+        fs::create_dir_all(dir).ok()?;
+    }
     let conn = Connection::open(&db_path).ok()?;
+
+    if exists {
+        conn.execute_batch(&format!(
+            "PRAGMA busy_timeout={WRITE_BUSY_TIMEOUT_MS};
+             PRAGMA synchronous=NORMAL;
+             PRAGMA temp_store=MEMORY;"
+        ))
+        .ok()?;
+        let ready: i64 = conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('chunks','chunks_fts','meta','idx_alias'))
+                      + (SELECT COUNT(*) FROM pragma_table_info('chunks') WHERE name IN ('sha','pinned'))",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if ready == 6 {
+            return Some((conn, true));
+        }
+    }
 
     // SQLite only honors PRAGMA auto_vacuum=INCREMENTAL before any page is written.
     let page_count: i64 = conn
@@ -608,6 +631,59 @@ pub fn put_in_dir(dir: &Path, content: &str) -> Option<String> {
 pub fn put(content: &str) -> Option<String> {
     let dir = common::resolve_ccr_dir();
     put_in_dir(&dir, content)
+}
+
+/// Append one JSONL telemetry row with explicit CCR `hash` ref to `~/.trimtok/usage.jsonl`.
+#[allow(clippy::too_many_arguments)]
+pub fn log_agy_event_with_hash(
+    hook: &str,
+    cmd: &str,
+    gate: &str,
+    before: i64,
+    after: i64,
+    ms: f64,
+    kind: Option<&str>,
+    shape: &str,
+    reason: Option<&str>,
+    hash: &str,
+) {
+    let data_dir = common::resolve_ccr_dir();
+    let ms_rounded = (ms * 100.0).round() / 100.0;
+    let mut row = serde_json::Map::new();
+    row.insert("hook".into(), serde_json::json!(hook));
+    row.insert("surface".into(), serde_json::json!("agy-hook"));
+    row.insert("cmd".into(), serde_json::json!(cmd));
+    row.insert(
+        "kind".into(),
+        match kind {
+            Some(k) => serde_json::json!(k),
+            None => serde_json::Value::Null,
+        },
+    );
+    row.insert("shape".into(), serde_json::json!(shape));
+    row.insert("gate".into(), serde_json::json!(gate));
+    row.insert("before".into(), serde_json::json!(before));
+    row.insert("after".into(), serde_json::json!(after));
+    row.insert("saved".into(), serde_json::json!((before - after).max(0)));
+    row.insert("hash".into(), serde_json::json!(hash));
+    row.insert(
+        "reason".into(),
+        match reason {
+            Some(r) => serde_json::json!(r),
+            None => serde_json::Value::Null,
+        },
+    );
+    row.insert("ms".into(), serde_json::json!(ms_rounded));
+    row.insert("ts".into(), serde_json::json!(common::unix_secs()));
+    row.insert("version".into(), serde_json::json!(common::plugin_version()));
+    let line = format!("{}\n", serde_json::Value::Object(row));
+    if let Ok(mut fh) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data_dir.join("usage.jsonl"))
+    {
+        let _ = fh.write_all(line.as_bytes());
+    }
 }
 
 #[cfg(test)]

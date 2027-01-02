@@ -6,7 +6,8 @@
 //! Larger outputs pipe captured bytes to `agy_run_compressed.py --compress-stdin`
 //! so the command never executes twice and CCR + <=8.8 KB cap stay authoritative.
 
-use crate::common::{char_len, env_bool, env_int, log_agy_event, py_strip, AgyEvent};
+use crate::ccr;
+use crate::common::{char_len, env_bool, env_int, log_agy_event, py_splitlines, py_strip, AgyEvent};
 use crate::pre_tool_use::{resolve_python, resolve_runner};
 use regex::Regex;
 use serde_json::Value;
@@ -797,6 +798,211 @@ fn run_child_with_streaming(
     })
 }
 
+/// Slice `text` to at most `max_bytes` UTF-8 bytes without splitting code points.
+fn slice_utf8_bytes(text: &str, max_bytes: usize, from_end: bool) -> String {
+    if max_bytes == 0 || text.is_empty() {
+        return String::new();
+    }
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    if from_end {
+        let mut start = text.len() - max_bytes;
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        text[start..].to_string()
+    } else {
+        let mut end = max_bytes;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text[..end].to_string()
+    }
+}
+
+/// Fold oversized output into head/tail within `max_bytes` UTF-8 bytes after persisting raw text via `ccr::put`.
+/// Fails open (returns `text` unchanged with `capped = false`) if CCR persistence fails.
+pub fn cap_inline_utf8_with_put<F>(
+    text: &str,
+    raw_combined: &str,
+    max_bytes: usize,
+    existing_ref: &str,
+    ccr_put: F,
+) -> (String, String, bool)
+where
+    F: FnOnce(&str) -> Option<String>,
+{
+    if max_bytes == 0 || text.len() <= max_bytes {
+        return (text.to_string(), existing_ref.to_string(), false);
+    }
+    let ccr_ref = if !existing_ref.is_empty() {
+        existing_ref.to_string()
+    } else {
+        ccr_put(raw_combined).unwrap_or_default()
+    };
+    if ccr_ref.is_empty() {
+        return (text.to_string(), String::new(), false);
+    }
+    let raw_bytes = raw_combined.len();
+    let marker = format!(
+        "\n[tt:inline_cap {}B->{}B {} \u{2014} retrieve raw via trimtok_retrieve]\n",
+        raw_bytes, max_bytes, ccr_ref
+    );
+    let marker_bytes = marker.len();
+    if max_bytes < marker_bytes + 64 {
+        return (
+            slice_utf8_bytes(marker.trim(), max_bytes, false),
+            ccr_ref,
+            true,
+        );
+    }
+    let budget = max_bytes - marker_bytes;
+    let head_budget = ((budget as f64) * 0.55) as usize;
+    let tail_budget = budget - head_budget;
+    let lines = py_splitlines(text);
+    let mut head_parts: Vec<&str> = Vec::new();
+    let mut head_used = 0usize;
+    for ln in &lines {
+        let add = ln.len() + 1;
+        if head_used + add > head_budget {
+            break;
+        }
+        head_parts.push(ln.as_str());
+        head_used += add;
+    }
+    let mut tail_parts: Vec<&str> = Vec::new();
+    let mut tail_used = 0usize;
+    for ln in lines[head_parts.len()..].iter().rev() {
+        let add = ln.len() + 1;
+        if tail_used + add > tail_budget {
+            break;
+        }
+        tail_parts.push(ln.as_str());
+        tail_used += add;
+    }
+    tail_parts.reverse();
+    if head_parts.is_empty() && tail_parts.is_empty() {
+        let head_text = slice_utf8_bytes(text, head_budget, false);
+        let tail_text = slice_utf8_bytes(text, tail_budget, true);
+        return (format!("{head_text}{marker}{tail_text}"), ccr_ref, true);
+    }
+    let head_text = head_parts.join("\n");
+    let tail_text = tail_parts.join("\n");
+    (format!("{head_text}{marker}{tail_text}"), ccr_ref, true)
+}
+
+/// Handle `>= min_chars` or `> max_bytes` output natively for `inline_cap` (`< min_chars`) and
+/// with native `ccr::put` pre-store + fail-open cap around `delegate_compress_stdin`.
+#[allow(clippy::too_many_arguments)]
+fn compress_or_cap_output(
+    script: &Path,
+    script_text: &str,
+    raw_cmd: &str,
+    exit_code: i32,
+    raw_for_python: &str,
+    norm_text: &str,
+    min_chars: usize,
+    max_bytes: usize,
+    flushed_bytes: usize,
+    started: Instant,
+) -> String {
+    let norm_chars = char_len(norm_text);
+    let cmd_name = command_name(script_text, raw_cmd);
+    let before_chars = char_len(&raw_for_python.replace("\r\n", "\n")) as i64;
+
+    if norm_chars < min_chars {
+        let (emitted, ccr_ref, capped) =
+            cap_inline_utf8_with_put(norm_text, norm_text, max_bytes, "", ccr::put);
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        let (gate, reason) = if capped {
+            ("ok", Some("inline_cap"))
+        } else {
+            ("passthrough_small", Some("below_min_chars"))
+        };
+        ccr::log_agy_event_with_hash(
+            "terminal",
+            &cmd_name,
+            gate,
+            before_chars,
+            char_len(&emitted) as i64,
+            ms,
+            None,
+            "mixed",
+            reason,
+            &ccr_ref,
+        );
+        return if flushed_bytes > 0 {
+            format!(
+                "[tt:stream_tail {}B live already printed above]\n{}",
+                flushed_bytes, emitted
+            )
+        } else {
+            emitted
+        };
+    }
+
+    // Pre-persist normalized raw output natively via ccr::put (dedupes with Python by SHA-256).
+    let pre_ref = ccr::put(norm_text).unwrap_or_default();
+    let final_body = match delegate_compress_stdin(script, exit_code, raw_for_python) {
+        Some(compressed) => {
+            let trimmed = py_strip(&compressed);
+            if max_bytes > 0 && trimmed.len() > max_bytes {
+                let (capped, ccr_ref, did_cap) =
+                    cap_inline_utf8_with_put(&trimmed, norm_text, max_bytes, &pre_ref, ccr::put);
+                if did_cap {
+                    ccr::log_agy_event_with_hash(
+                        "terminal",
+                        &cmd_name,
+                        "ok",
+                        before_chars,
+                        char_len(&capped) as i64,
+                        started.elapsed().as_secs_f64() * 1000.0,
+                        None,
+                        "mixed",
+                        Some("inline_cap"),
+                        &ccr_ref,
+                    );
+                }
+                capped
+            } else {
+                trimmed
+            }
+        }
+        None => {
+            let (emitted, ccr_ref, capped) =
+                cap_inline_utf8_with_put(norm_text, norm_text, max_bytes, &pre_ref, ccr::put);
+            let (gate, reason) = if capped {
+                ("ok", Some("inline_cap"))
+            } else {
+                ("passthrough_timeout", Some("compress_timeout"))
+            };
+            ccr::log_agy_event_with_hash(
+                "terminal",
+                &cmd_name,
+                gate,
+                before_chars,
+                char_len(&emitted) as i64,
+                started.elapsed().as_secs_f64() * 1000.0,
+                None,
+                "mixed",
+                reason,
+                &ccr_ref,
+            );
+            emitted
+        }
+    };
+
+    if flushed_bytes > 0 {
+        format!(
+            "[tt:stream_tail {}B live already printed above]\n{}",
+            flushed_bytes, final_body
+        )
+    } else {
+        final_body
+    }
+}
+
 /// Execute `trimtok-hook run <script> [cwd]` and return the child process exit code.
 pub fn main_run(args: &[String]) -> i32 {
     let Some(script_arg) = args.first() else {
@@ -878,19 +1084,18 @@ pub fn main_run(args: &[String]) -> i32 {
             return exit_code;
         }
         let flushed_bytes = res.flushed_out_raw + res.flushed_err_raw;
-        let final_out = match delegate_compress_stdin(&script, exit_code, &unstreamed_tail) {
-            Some(compressed) => {
-                if flushed_bytes > 0 {
-                    format!(
-                        "[tt:stream_tail {}B live already printed above]\n{}",
-                        flushed_bytes, compressed
-                    )
-                } else {
-                    compressed
-                }
-            }
-            None => tail_norm,
-        };
+        let final_out = compress_or_cap_output(
+            &script,
+            &script_text,
+            &raw_cmd,
+            exit_code,
+            &unstreamed_tail,
+            &tail_norm,
+            min_chars,
+            max_bytes,
+            flushed_bytes,
+            started,
+        );
         cleanup_script(&script);
         write_stdout_line(&py_strip(&final_out));
         return exit_code;
@@ -936,8 +1141,18 @@ pub fn main_run(args: &[String]) -> i32 {
         return exit_code;
     }
 
-    let final_out = delegate_compress_stdin(&script, exit_code, &raw_combined)
-        .unwrap_or_else(|| normalized);
+    let final_out = compress_or_cap_output(
+        &script,
+        &script_text,
+        &raw_cmd,
+        exit_code,
+        &raw_combined,
+        &normalized,
+        min_chars,
+        max_bytes,
+        0,
+        started,
+    );
     cleanup_script(&script);
     write_stdout_line(&py_strip(&final_out));
     exit_code
@@ -1062,5 +1277,27 @@ mod tests {
             String::from_utf8(sink).expect("valid utf-8"),
             format!("{}{}", err_line, thai_line)
         );
+    }
+
+    #[test]
+    fn cap_inline_utf8_bounds_thai_bytes_and_fails_open_without_ccr() {
+        let raw = (0..200)
+            .map(|i| format!("row-{i:03} \u{0e44}\u{0e17}\u{0e22} {}", "x".repeat(40)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (capped, r, did_cap) =
+            cap_inline_utf8_with_put(&raw, &raw, 8800, "", |_| Some("#cTest1".to_string()));
+        assert!(did_cap);
+        assert_eq!(r, "#cTest1");
+        assert!(capped.len() <= 8800);
+        assert!(capped.contains("[tt:inline_cap"));
+        assert!(capped.contains("row-000"));
+        assert!(capped.contains("row-199"));
+
+        let (fail_open, r_fail, did_fail) =
+            cap_inline_utf8_with_put(&raw, &raw, 8800, "", |_| None);
+        assert!(!did_fail);
+        assert!(r_fail.is_empty());
+        assert_eq!(fail_open, raw);
     }
 }

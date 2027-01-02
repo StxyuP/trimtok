@@ -6,18 +6,21 @@
 //! Auto-Skeleton (>=32 KB code/structured) to `agy_pre_read_gate.py` so CPython
 //! `ast` ordering and SQLite CCR persistence stay 100% authoritative.
 
+use crate::ccr;
 use crate::common::{
     char_len, conv_state_path, env_bool, env_int, is_disabled, load_json_dict, log_agy_event,
-    normcase_abspath, parse_conv_state, path_str, py_basename, py_int_value, py_strip,
-    resolve_step_index, resolve_tool_path, save_conv_state, unix_secs, AgyEvent, FileLock,
-    MAX_TRACKED_READS,
+    normcase_abspath, parse_conv_state, path_str, py_basename, py_int_value, py_splitlines,
+    py_strip, resolve_step_index, resolve_tool_path, save_conv_state, unix_secs, AgyEvent,
+    FileLock, MAX_TRACKED_READS,
 };
 use crate::pre_tool_use::resolve_python;
+use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const SKIP_MEDIA_BINARY_EXTS: &[&str] = &[
@@ -104,20 +107,406 @@ fn count_lines_up_to(path: &Path, limit: i64) -> i64 {
     count
 }
 
+/// Slice up to `max_chars` Unicode scalar values from `s`.
+fn take_chars(s: &str, max_chars: usize) -> &str {
+    if max_chars == 0 {
+        return "";
+    }
+    match s.char_indices().nth(max_chars) {
+        Some((idx, _)) => &s[..idx],
+        None => s,
+    }
+}
+
+/// Format an unsigned integer with comma thousands separators (`1,234`).
+fn format_commas(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+/// Compute indentation width with 4-column tab expansion (`str.expandtabs(4)`).
+fn expandtabs4_len(s: &str) -> usize {
+    let mut col = 0usize;
+    for ch in s.chars() {
+        if ch == '\t' {
+            col += 4 - (col % 4);
+        } else {
+            col += 1;
+        }
+    }
+    col
+}
+
+/// Read file as UTF-8 (lossy) with universal newline normalization matching Python `read_text`.
+fn read_text_universal(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    let decoded = String::from_utf8_lossy(&bytes);
+    if decoded.contains('\r') {
+        Some(decoded.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Some(decoded.into_owned())
+    }
+}
+
+fn generic_sym_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"^(?P<indent>[ \t]*)(?:export\s+(?:default\s+)?)?(?:pub(?:\([^)]*\))?\s+)?(?:public|private|protected|internal|static|async|abstract|final|override|virtual|inline|extern|const)?\s*(?:class|interface|struct|enum|trait|impl|type|func|fn|function|def|module|namespace)\s+[A-Za-z_][A-Za-z0-9_<>,\s:.()*&\[\]-]{0,90}",
+        )
+        .expect("GENERIC_SYM_RE")
+    })
+}
+
+fn md_heading_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^(#{1,4})\s+(.+?)\s*$").expect("MD_HEADING_RE"))
+}
+
+fn yaml_top_key_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^([A-Za-z0-9_.-]+)\s*:(?:\s|$)").expect("YAML_TOP_KEY_RE"))
+}
+
+fn toml_section_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\s*(\[\[?[^\[\]]+\]\]?)\s*$").expect("TOML_SECTION_RE"))
+}
+
+fn json_key_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"^([ \t]*)"((?:\\.|[^"\\])+)"\s*:"#).expect("JSON_KEY_RE"))
+}
+
+/// Find closing brace line for a block opened on or shortly after `start_line` (1-indexed).
+fn find_brace_end(lines: &[String], start_line: usize, max_lookahead: usize) -> Option<usize> {
+    let n = lines.len();
+    let mut depth = 0usize;
+    let mut opened = false;
+    let mut in_quote: Option<char> = None;
+    let mut in_block_comment = false;
+    for (idx, line) in lines.iter().enumerate().skip(start_line - 1).take(n - (start_line - 1)) {
+        if !opened && idx >= start_line - 1 + max_lookahead {
+            return None;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0usize;
+        while i < chars.len() {
+            let ch = chars[i];
+            let nxt = chars.get(i + 1).copied();
+            if in_block_comment {
+                if ch == '*' && nxt == Some('/') {
+                    in_block_comment = false;
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                continue;
+            }
+            if let Some(q) = in_quote {
+                if ch == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if ch == q {
+                    in_quote = None;
+                }
+                i += 1;
+                continue;
+            }
+            if ch == '/' && nxt == Some('/') {
+                break;
+            }
+            if ch == '/' && nxt == Some('*') {
+                in_block_comment = true;
+                i += 2;
+                continue;
+            }
+            if ch == '"' || ch == '\'' || ch == '`' {
+                in_quote = Some(ch);
+                i += 1;
+                continue;
+            }
+            if ch == '{' {
+                depth += 1;
+                opened = true;
+            } else if ch == '}' && opened {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(idx + 1);
+                }
+            } else if ch == ';' && !opened {
+                return None;
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+/// Extract language-agnostic symbol headers with `L{start}-{end} ({n}L)` spans.
+fn generic_outline(lines: &[String]) -> Vec<String> {
+    let mut syms: Vec<(usize, usize, String)> = Vec::new();
+    let re = generic_sym_re();
+    for (idx, line) in lines.iter().enumerate() {
+        if let Some(caps) = re.captures(line) {
+            let ind_width = expandtabs4_len(caps.name("indent").map(|m| m.as_str()).unwrap_or(""));
+            let mut sig = py_strip(line);
+            if char_len(&sig) > 100 {
+                sig = format!("{}...", take_chars(&sig, 97));
+            }
+            syms.push((idx + 1, ind_width, sig));
+        }
+    }
+    let eof = lines.len();
+    let mut out = Vec::with_capacity(syms.len());
+    for (i, &(start, ind_width, ref sig)) in syms.iter().enumerate() {
+        let mut end = match find_brace_end(lines, start, 5) {
+            Some(e) => e.min(eof).max(start),
+            None => {
+                let mut e = eof;
+                for &(next_start, next_ind, _) in &syms[i + 1..] {
+                    if next_ind <= ind_width {
+                        e = next_start.saturating_sub(1).max(start);
+                        break;
+                    }
+                }
+                e
+            }
+        };
+        if end < start {
+            end = start;
+        }
+        let prefix = if ind_width >= 2 { "  " } else { "" };
+        let span = end - start + 1;
+        out.push(format!("{prefix}L{start}-{end} ({span}L): {sig}"));
+    }
+    out
+}
+
+fn json_py_type_extra(v: &Value) -> (&'static str, String) {
+    match v {
+        Value::Object(m) => ("dict", format!("({})", m.len())),
+        Value::Array(a) => ("list", format!("({})", a.len())),
+        Value::String(s) => ("str", format!("({})", char_len(s))),
+        Value::Bool(_) => ("bool", String::new()),
+        Value::Null => ("NoneType", String::new()),
+        Value::Number(n) => {
+            if n.is_i64() || n.is_u64() {
+                ("int", String::new())
+            } else {
+                ("float", String::new())
+            }
+        }
+    }
+}
+
+/// Extract compact structural outline with `L{start}-{end}` spans for Markdown, JSON, YAML, or TOML.
+fn structured_outline(ext: &str, text: &str, lines: &[String]) -> Vec<String> {
+    let eof = lines.len();
+    let mut out = Vec::new();
+    if ext == ".md" || ext == ".markdown" {
+        let re = md_heading_re();
+        let mut headings: Vec<(usize, usize, String)> = Vec::new();
+        let mut in_fence = false;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start_matches(crate::common::is_py_space);
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            if let Some(caps) = re.captures(line) {
+                let level = caps.get(1).map(|m| m.as_str().len()).unwrap_or(1);
+                let title = caps.get(2).map(|m| take_chars(m.as_str(), 90)).unwrap_or("");
+                headings.push((idx + 1, level, title.to_string()));
+            }
+        }
+        for (i, &(s, level, ref title)) in headings.iter().enumerate() {
+            let mut e = eof;
+            for &(next_s, next_level, _) in &headings[i + 1..] {
+                if next_level <= level {
+                    e = next_s.saturating_sub(1).max(s);
+                    break;
+                }
+            }
+            out.push(format!("L{s}-{e}: {} {title}", "#".repeat(level)));
+        }
+        return out;
+    }
+    if ext == ".json" {
+        let parsed_val = serde_json::from_str::<Value>(text).ok();
+        if let Some(Value::Array(ref arr)) = parsed_val {
+            out.push(format!("Array[{}]", arr.len()));
+            if let Some(Value::Object(first)) = arr.first() {
+                let keys: Vec<&str> = first.keys().take(20).map(|s| s.as_str()).collect();
+                out.push(format!("  item[0] keys: {}", keys.join(", ")));
+            }
+            return out;
+        }
+        let first_non_ws = text.trim_start_matches(crate::common::is_py_space).chars().next();
+        if first_non_ws == Some('{') {
+            let re = json_key_re();
+            let mut raw_keys: Vec<(usize, usize, String)> = Vec::new();
+            for (idx, line) in lines.iter().enumerate() {
+                if let Some(caps) = re.captures(line) {
+                    let ind_len = expandtabs4_len(caps.get(1).map(|m| m.as_str()).unwrap_or(""));
+                    let key = caps.get(2).map(|m| m.as_str()).unwrap_or("").to_string();
+                    raw_keys.push((idx + 1, ind_len, key));
+                }
+            }
+            if !raw_keys.is_empty() {
+                let target_ind = raw_keys
+                    .iter()
+                    .filter(|(_, ind, _)| *ind > 0)
+                    .map(|(_, ind, _)| *ind)
+                    .min()
+                    .unwrap_or(0);
+                let top_keys: Vec<(usize, &str)> = raw_keys
+                    .iter()
+                    .filter(|(_, ind, _)| *ind == target_ind)
+                    .map(|(idx, _, k)| (*idx, k.as_str()))
+                    .collect();
+                for (i, &(s, k)) in top_keys.iter().take(80).enumerate() {
+                    let e = if i + 1 < top_keys.len() {
+                        top_keys[i + 1].0.saturating_sub(1).max(s)
+                    } else {
+                        eof
+                    };
+                    if let Some(Value::Object(ref obj)) = parsed_val {
+                        if let Some(v) = obj.get(k) {
+                            let (vtype, extra) = json_py_type_extra(v);
+                            out.push(format!("L{s}-{e}: \"{k}\": {vtype}{extra}"));
+                            continue;
+                        }
+                    }
+                    out.push(format!("L{s}-{e}: \"{k}\""));
+                }
+                if top_keys.len() > 80 {
+                    out.push(format!("  ... (+{} more keys)", top_keys.len() - 80));
+                }
+                return out;
+            }
+        }
+        if let Some(Value::Object(ref obj)) = parsed_val {
+            for (k, v) in obj.iter().take(80) {
+                let (vtype, extra) = json_py_type_extra(v);
+                out.push(format!("  \"{k}\": {vtype}{extra}"));
+            }
+            if obj.len() > 80 {
+                out.push(format!("  ... (+{} more keys)", obj.len() - 80));
+            }
+        }
+        return out;
+    }
+    if ext == ".yaml" || ext == ".yml" {
+        let re = yaml_top_key_re();
+        let mut entries: Vec<(usize, String)> = Vec::new();
+        for (idx, line) in lines.iter().enumerate() {
+            if let Some(caps) = re.captures(line) {
+                if let Some(m) = caps.get(1) {
+                    entries.push((idx + 1, m.as_str().to_string()));
+                }
+            }
+        }
+        for (i, &(s, ref key)) in entries.iter().enumerate() {
+            let e = if i + 1 < entries.len() {
+                entries[i + 1].0.saturating_sub(1).max(s)
+            } else {
+                eof
+            };
+            out.push(format!("L{s}-{e}: {key}:"));
+        }
+        return out;
+    }
+    if ext == ".toml" {
+        let re = toml_section_re();
+        let mut sections: Vec<(usize, String)> = Vec::new();
+        for (idx, line) in lines.iter().enumerate() {
+            if let Some(caps) = re.captures(line) {
+                if let Some(m) = caps.get(1) {
+                    sections.push((idx + 1, m.as_str().to_string()));
+                }
+            }
+        }
+        for (i, &(s, ref sec)) in sections.iter().enumerate() {
+            let e = if i + 1 < sections.len() {
+                sections[i + 1].0.saturating_sub(1).max(s)
+            } else {
+                eof
+            };
+            out.push(format!("L{s}-{e}: {sec}"));
+        }
+        return out;
+    }
+    out
+}
+
+/// Build a compact skeleton denial reason backed by native `ccr::put`, returning `(reason, ccr_ref)`.
+fn build_outline_skeleton_reason(
+    file_name: &str,
+    text: &str,
+    lines: &[String],
+    outline: &[String],
+    max_reason_chars: usize,
+) -> Option<(String, String)> {
+    if outline.len() < 3 {
+        return None;
+    }
+    let mut body = outline.join("\n");
+    let ccr_ref = ccr::put(text).unwrap_or_default();
+    let text_chars = char_len(text);
+    let approx_tokens = format_commas(text_chars / 4);
+    let header = format!(
+        "[trimtok auto-skeleton] {file_name} ({} lines, {:.1} KB, ~{approx_tokens} tokens)\nWhole-file read intercepted to save context. Request targeted <=150L slices via read_file(StartLine=..., EndLine=...), or repeat the same read_file call once to read raw.",
+        lines.len(),
+        (text_chars as f64) / 1024.0,
+    );
+    let footer = if ccr_ref.is_empty() {
+        String::new()
+    } else {
+        format!("\nCCR ref: {ccr_ref}")
+    };
+    let budget = max_reason_chars
+        .saturating_sub(char_len(&header) + char_len(&footer) + 64)
+        .max(800);
+    if char_len(&body) > budget {
+        let truncated = take_chars(&body, budget).trim_end_matches(crate::common::is_py_space);
+        body = format!(
+            "{truncated}\n... [outline truncated; use StartLine/EndLine to inspect]"
+        );
+    }
+    let reason = format!("{header}\n\n{body}{footer}");
+    if (char_len(&reason) as f64) >= (text_chars as f64) * 0.65 {
+        return None;
+    }
+    Some((reason, ccr_ref))
+}
+
 /// Scan up to 800 lines from `start_line..=req_end` and return
-/// `(eff_end, max_line_bytes, slice_bytes, slice_chars)`.
+/// `(eff_end, max_line_bytes, max_line_no, slice_bytes, slice_chars)`.
 fn inspect_slice_metrics(
     path: &Path,
     start_line: i64,
     req_end: Option<i64>,
-) -> (i64, usize, usize, usize) {
+) -> (i64, usize, i64, usize, usize) {
     let hard_end = req_end.unwrap_or(start_line + 799);
     let mut eff_end = start_line - 1;
     let mut max_line_bytes: usize = 0;
+    let mut max_line_no: i64 = start_line;
     let mut slice_bytes: usize = 0;
     let mut slice_chars: usize = 0;
     let Ok(file) = File::open(path) else {
-        return (start_line, 0, 0, 0);
+        return (start_line, 0, start_line, 0, 0);
     };
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut buf: Vec<u8> = Vec::new();
@@ -143,12 +532,19 @@ fn inspect_slice_metrics(
         };
         if n > max_line_bytes {
             max_line_bytes = n;
+            max_line_no = idx;
         }
         if idx >= hard_end {
             break;
         }
     }
-    (eff_end.max(start_line), max_line_bytes, slice_bytes, slice_chars)
+    (
+        eff_end.max(start_line),
+        max_line_bytes,
+        max_line_no,
+        slice_bytes,
+        slice_chars,
+    )
 }
 
 /// Return true when `key` carries a valid `warned=true` retry override within `dup_window`.
@@ -422,38 +818,89 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
     let now_f = unix_secs_f64();
     let mut resolved_step: Option<i64> = None;
 
-    // 1. Lockfiles & minified bundles (>= 4 KB): consume retry override in Rust, else delegate.
+    // 1. Lockfiles & minified bundles (>= 4 KB): handled natively in Rust with ccr::put.
     let mut noise_retry = false;
     if is_high_noise_file(&path) && file_size >= 4096 {
         let noise_key = format!("noise:{}", norm_path);
         let consumed = {
             let _lock = FileLock::acquire(&lock_path);
             let mut state = parse_conv_state(&load_json_dict(&cpath));
-            let peek_step = payload
-                .get("stepIdx")
-                .and_then(|v| v.as_i64())
-                .unwrap_or_else(|| py_int_value(state.get("step_seq")) + 1);
+            let step_idx = resolve_step_index(&mut state, payload.get("stepIdx"));
             let mut seen = state
                 .get("seen_reads")
                 .and_then(|v| v.as_object())
                 .cloned()
                 .unwrap_or_default();
-            if is_valid_warned_retry(&seen, &noise_key, file_mtime_ns, peek_step, dup_window) {
+            let is_retry =
+                is_valid_warned_retry(&seen, &noise_key, file_mtime_ns, step_idx, dup_window);
+            if is_retry {
                 seen.remove(&noise_key);
-                let cur_seq = py_int_value(state.get("step_seq"));
-                if peek_step > cur_seq {
-                    state.insert("step_seq".to_string(), json!(peek_step));
-                }
-                state.insert("seen_reads".to_string(), Value::Object(seen));
-                save_conv_state(&cpath, &state);
-                resolved_step = Some(peek_step);
-                true
             } else {
-                false
+                seen.insert(
+                    noise_key,
+                    json!({"mtime_ns": file_mtime_ns, "step": step_idx, "warned": true}),
+                );
             }
+            state.insert("seen_reads".to_string(), Value::Object(seen));
+            save_conv_state(&cpath, &state);
+            resolved_step = Some(step_idx);
+            is_retry
         };
         if !consumed {
-            return delegate_python(raw_stdin);
+            let Some(text) = read_text_universal(&path) else {
+                return allow;
+            };
+            let lines = py_splitlines(&text);
+            let ccr_ref = ccr::put(&text).unwrap_or_default();
+            let head = lines
+                .iter()
+                .take(8)
+                .map(|ln| take_chars(ln, 160))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let tail = if lines.len() > 12 {
+                lines[lines.len() - 4..]
+                    .iter()
+                    .map(|ln| take_chars(ln, 160))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                String::new()
+            };
+            let omitted = lines.len().saturating_sub(12);
+            let preview = if !tail.is_empty() {
+                format!("{head}\n... [{} lines omitted] ...\n{tail}", format_commas(omitted))
+            } else {
+                head
+            };
+            let footer = if !ccr_ref.is_empty() {
+                format!("\nCCR ref: {ccr_ref}")
+            } else {
+                String::new()
+            };
+            let text_chars = char_len(&text);
+            let reason = format!(
+                "[trimtok lockfile gate] {} ({} lines, {:.1} KB) is a high-noise lockfile or minified bundle.\nUse targeted grep_search or trimtok_retrieve instead, or retry once to read raw.\n\n{}{}",
+                file_name,
+                format_commas(lines.len()),
+                (text_chars as f64) / 1024.0,
+                preview,
+                footer
+            );
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            ccr::log_agy_event_with_hash(
+                "tool",
+                "read_file",
+                "ok",
+                text_chars as i64,
+                char_len(&reason) as i64,
+                ms,
+                Some("lockfile_gate"),
+                "lockfile",
+                None,
+                &ccr_ref,
+            );
+            return json!({"decision": "deny", "reason": reason});
         }
         noise_retry = true;
     }
@@ -471,43 +918,73 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
     let single_line_limit = env_int("TRIMTOK_AGY_SINGLE_LINE_BYTES", 20_480, 2048) as usize;
     let min_bytes = env_int("TRIMTOK_AGY_READ_MIN_BYTES", 32_768, 1024);
     let min_lines = env_int("TRIMTOK_AGY_READ_MIN_LINES", 800, 50);
-    let (eff_end, max_line_bytes, slice_bytes, slice_chars) =
+    let max_reason_chars = env_int("TRIMTOK_AGY_READ_MAX_CHARS", 5500, 800) as usize;
+    let (eff_end, max_line_bytes, max_line_no, slice_bytes, slice_chars) =
         inspect_slice_metrics(&path, start_line, end_opt);
 
-    // 2. Giant single-line spill guard (>20 KB): consume retry override in Rust, else delegate.
+    // 2. Giant single-line spill guard (>20 KB): handled natively in Rust with ccr::put.
     let mut single_line_retry = false;
     if max_line_bytes > single_line_limit && !noise_retry {
         let sl_key = format!("single_line:{}|{}", norm_path, start_line);
         let consumed = {
             let _lock = FileLock::acquire(&lock_path);
             let mut state = parse_conv_state(&load_json_dict(&cpath));
-            let peek_step = resolved_step.unwrap_or_else(|| {
-                payload
-                    .get("stepIdx")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or_else(|| py_int_value(state.get("step_seq")) + 1)
-            });
+            let step_idx = match resolved_step {
+                Some(s) => s,
+                None => resolve_step_index(&mut state, payload.get("stepIdx")),
+            };
             let mut seen = state
                 .get("seen_reads")
                 .and_then(|v| v.as_object())
                 .cloned()
                 .unwrap_or_default();
-            if is_valid_warned_retry(&seen, &sl_key, file_mtime_ns, peek_step, dup_window) {
+            let is_retry =
+                is_valid_warned_retry(&seen, &sl_key, file_mtime_ns, step_idx, dup_window);
+            if is_retry {
                 seen.remove(&sl_key);
-                let cur_seq = py_int_value(state.get("step_seq"));
-                if peek_step > cur_seq {
-                    state.insert("step_seq".to_string(), json!(peek_step));
-                }
-                state.insert("seen_reads".to_string(), Value::Object(seen));
-                save_conv_state(&cpath, &state);
-                resolved_step = Some(peek_step);
-                true
             } else {
-                false
+                seen.insert(
+                    sl_key,
+                    json!({"mtime_ns": file_mtime_ns, "step": step_idx, "warned": true}),
+                );
             }
+            state.insert("seen_reads".to_string(), Value::Object(seen));
+            save_conv_state(&cpath, &state);
+            resolved_step = Some(step_idx);
+            is_retry
         };
         if !consumed {
-            return delegate_python(raw_stdin);
+            let kb = (max_line_bytes as f64) / 1024.0;
+            let ccr_ref = if file_size <= 2_000_000 {
+                read_text_universal(&path)
+                    .and_then(|t| ccr::put(&t))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let footer = if !ccr_ref.is_empty() {
+                format!(" CCR ref: {ccr_ref}")
+            } else {
+                String::new()
+            };
+            let reason = format!(
+                "[trimtok spill guard] Line {} of {} is a single {:.1} KB line (minified file or spilled tool output). Use ByteOffset, filter with Python/grep_search, or retry once to read raw.{}",
+                max_line_no, file_name, kb, footer
+            );
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            ccr::log_agy_event_with_hash(
+                "tool",
+                "read_file",
+                "ok",
+                (max_line_bytes as i64).min(46_080),
+                char_len(&reason) as i64,
+                ms,
+                Some("single_line_guard"),
+                "dense",
+                None,
+                &ccr_ref,
+            );
+            return json!({"decision": "deny", "reason": reason});
         }
         single_line_retry = true;
     }
@@ -539,19 +1016,13 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
                 });
             if hit {
                 seen.remove(&skel_key);
-                let peek_step = resolved_step.unwrap_or_else(|| {
-                    payload
-                        .get("stepIdx")
-                        .and_then(|v| v.as_i64())
-                        .unwrap_or_else(|| py_int_value(state.get("step_seq")) + 1)
-                });
-                let cur_seq = py_int_value(state.get("step_seq"));
-                if peek_step > cur_seq {
-                    state.insert("step_seq".to_string(), json!(peek_step));
-                }
+                let step_idx = match resolved_step {
+                    Some(s) => s,
+                    None => resolve_step_index(&mut state, payload.get("stepIdx")),
+                };
                 state.insert("seen_reads".to_string(), Value::Object(seen));
                 save_conv_state(&cpath, &state);
-                resolved_step = Some(peek_step);
+                resolved_step = Some(step_idx);
                 true
             } else {
                 false
@@ -571,7 +1042,62 @@ pub fn handle(payload: &Map<String, Value>, raw_stdin: &str) -> Value {
                 reason: Some("repeat_within_60s"),
             });
         } else if is_structured || count_lines_up_to(&path, min_lines) >= min_lines {
-            return delegate_python(raw_stdin);
+            if ext == ".py" {
+                return delegate_python(raw_stdin);
+            }
+            if let Some(text) = read_text_universal(&path) {
+                let lines = py_splitlines(&text);
+                let outline = if is_structured {
+                    structured_outline(&ext, &text, &lines)
+                } else {
+                    generic_outline(&lines)
+                };
+                if outline.len() >= 3 {
+                    if let Some((reason, ccr_ref)) =
+                        build_outline_skeleton_reason(&file_name, &text, &lines, &outline, max_reason_chars)
+                    {
+                        {
+                            let _lock = FileLock::acquire(&lock_path);
+                            let mut state = parse_conv_state(&load_json_dict(&cpath));
+                            let step_idx = match resolved_step {
+                                Some(s) => s,
+                                None => resolve_step_index(&mut state, payload.get("stepIdx")),
+                            };
+                            let mut seen = state
+                                .get("seen_reads")
+                                .and_then(|v| v.as_object())
+                                .cloned()
+                                .unwrap_or_default();
+                            seen.insert(
+                                skel_key,
+                                json!({
+                                    "mtime_ns": file_mtime_ns,
+                                    "step": step_idx,
+                                    "ts": unix_secs_f64(),
+                                }),
+                            );
+                            state.insert("seen_reads".to_string(), Value::Object(seen));
+                            save_conv_state(&cpath, &state);
+                        }
+                        let ms = started.elapsed().as_secs_f64() * 1000.0;
+                        ccr::log_agy_event_with_hash(
+                            "tool",
+                            "read_file",
+                            "ok",
+                            char_len(&text) as i64,
+                            char_len(&reason) as i64,
+                            ms,
+                            Some("file_skeleton"),
+                            if is_code { "code" } else { "structured" },
+                            None,
+                            &ccr_ref,
+                        );
+                        return json!({"decision": "deny", "reason": reason});
+                    }
+                } else if is_code {
+                    return delegate_python(raw_stdin);
+                }
+            }
         }
     }
 
@@ -764,7 +1290,7 @@ mod tests {
         let path = dir.join(format!("tt_rg_utf8_{}.txt", std::process::id()));
         let content = "\u{0e2a}\u{0e27}\u{0e31}\u{0e2a}\u{0e14}\u{0e35}\n";
         let _ = fs::write(&path, content.as_bytes());
-        let (eff_end, _max_b, bytes, chars) = inspect_slice_metrics(&path, 1, None);
+        let (eff_end, _max_b, _max_no, bytes, chars) = inspect_slice_metrics(&path, 1, None);
         let _ = fs::remove_file(&path);
         assert_eq!(eff_end, 1);
         assert_eq!(bytes, content.len());
