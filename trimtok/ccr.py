@@ -266,12 +266,21 @@ class FastCCRStore:
         self._alias_seq = 0
         self._writable = False
         self._fts_ok = False
+        self._auto_vacuum_mode = 0
         try:
             self.base.mkdir(parents=True, exist_ok=True)
             self._conn = sqlite3.connect(
                 str(self.db_path), check_same_thread=False, timeout=10.0, isolation_level=None
             )
             cur = self._conn.cursor()
+            try:
+                pc_row = cur.execute("PRAGMA page_count;").fetchone()
+                if (int(pc_row[0]) if pc_row else 0) == 0:
+                    cur.execute("PRAGMA auto_vacuum=INCREMENTAL;")
+                av_row = cur.execute("PRAGMA auto_vacuum;").fetchone()
+                self._auto_vacuum_mode = int(av_row[0]) if av_row else 0
+            except Exception:
+                pass
             cur.execute("PRAGMA journal_mode=WAL;")
             cur.execute("PRAGMA synchronous=NORMAL;")
             cur.execute("PRAGMA temp_store=MEMORY;")
@@ -412,10 +421,7 @@ class FastCCRStore:
                         self._mem.move_to_end(sha)
                         self._mem_meta[sha] = (row_ts, is_pinned)
                         return row_chk[0]
-                self._mem.pop(sha, None)
-                self._mem_meta.pop(sha, None)
-                self._sha_alias.pop(sha, None)
-                self._alias_mem.pop(alias, None)
+                self._forget_ram(sha, alias)
 
             t_start = time.monotonic()
             for attempt in range(3):
@@ -453,6 +459,7 @@ class FastCCRStore:
                         except Exception:
                             pass
                     evicted_ram: list[tuple[str | None, str | None]] = []
+                    ttl_deleted = False
                     # Opportunistic TTL sweep (at most once every 50 writes)
                     if ttl_hours > 0 and (seq_num % 50 == 0):
                         expire_before = now - (ttl_hours * 3600.0)
@@ -472,6 +479,7 @@ class FastCCRStore:
                             "DELETE FROM chunks WHERE sha != ? AND created_at < ? AND (pinned IS NULL OR pinned = 0)",
                             (sha, expire_before),
                         )
+                        ttl_deleted = (cur.rowcount or 0) > 0
 
                     # Cap enforcement (respects pinned=1 and NEVER evicts the newly inserted sha).
                     # Entry count is checked every write: a SELECT COUNT over <=cap rows costs
@@ -519,6 +527,11 @@ class FastCCRStore:
                             pass
 
                     cur.execute("COMMIT")
+                    if (evicted_ram or ttl_deleted) and self._auto_vacuum_mode == 2:
+                        try:
+                            self._conn.execute("PRAGMA incremental_vacuum(64);")
+                        except sqlite3.OperationalError:
+                            pass
                     for e_sha, e_alias in evicted_ram:
                         self._forget_ram(e_sha or "", e_alias)
                     self._set_mem(sha, alias, content, created_at=now, pinned=False)
@@ -563,27 +576,65 @@ class FastCCRStore:
                 sha = target.lstrip("#").lower()
             if sha and sha in self._mem:
                 meta = self._mem_meta.get(sha)
+                now_chk = time.time()
                 mem_expired = (
                     ttl_hours > 0
                     and meta is not None
                     and not meta[1]
-                    and (time.time() - meta[0]) > (ttl_hours * 3600.0)
+                    and (now_chk - meta[0]) > (ttl_hours * 3600.0)
                 )
                 if not mem_expired:
-                    self._mem.move_to_end(sha)
-                    return self._mem[sha]
-                old_alias = self._sha_alias.get(sha)
-                self._forget_ram(sha, old_alias)
-                if self._writable and self._conn is not None:
+                    if not self._writable or self._conn is None:
+                        self._mem.move_to_end(sha)
+                        return self._mem[sha]
                     try:
-                        cur_del = self._conn.execute(
-                            "DELETE FROM chunks WHERE sha=? AND (pinned IS NULL OR pinned = 0)", (sha,)
-                        )
-                        if cur_del.rowcount > 0 and old_alias and self._fts_ok:
-                            self._conn.execute("DELETE FROM chunks_fts WHERE alias=?", (old_alias,))
+                        row_chk = self._conn.execute(
+                            "SELECT alias, created_at, pinned FROM chunks WHERE sha=?",
+                            (sha,),
+                        ).fetchone()
                     except Exception:
-                        pass
-                return None
+                        row_chk = None
+                    if not row_chk:
+                        self._forget_ram(sha, self._sha_alias.get(sha))
+                        return None
+                    if is_alias and row_chk[0] != target:
+                        self._forget_ram(sha, self._sha_alias.get(sha))
+                    else:
+                        is_pinned = bool(row_chk[2]) if len(row_chk) > 2 else False
+                        row_ts = (
+                            float(row_chk[1])
+                            if row_chk[1] is not None
+                            else (meta[0] if meta is not None else now_chk)
+                        )
+                        if ttl_hours > 0 and not is_pinned and (now_chk - row_ts) > (ttl_hours * 3600.0):
+                            old_alias = self._sha_alias.get(sha) or row_chk[0]
+                            self._forget_ram(sha, old_alias)
+                            try:
+                                cur_del = self._conn.execute(
+                                    "DELETE FROM chunks WHERE sha=? AND (pinned IS NULL OR pinned = 0)",
+                                    (sha,),
+                                )
+                                if cur_del.rowcount > 0 and old_alias and self._fts_ok:
+                                    self._conn.execute("DELETE FROM chunks_fts WHERE alias=?", (old_alias,))
+                            except Exception:
+                                pass
+                            return None
+                        self._mem_meta[sha] = (row_ts, is_pinned)
+                        self._mem.move_to_end(sha)
+                        return self._mem[sha]
+                else:
+                    old_alias = self._sha_alias.get(sha)
+                    self._forget_ram(sha, old_alias)
+                    if self._writable and self._conn is not None:
+                        try:
+                            cur_del = self._conn.execute(
+                                "DELETE FROM chunks WHERE sha=? AND (pinned IS NULL OR pinned = 0)", (sha,)
+                            )
+                            if cur_del.rowcount > 0 and old_alias and self._fts_ok:
+                                self._conn.execute("DELETE FROM chunks_fts WHERE alias=?", (old_alias,))
+                        except Exception:
+                            pass
+                    return None
 
             if not self._writable or self._conn is None:
                 return self._mem.get(sha) if sha else None
@@ -663,16 +714,16 @@ class FastCCRStore:
     ) -> None:
         prev = self._mem.get(sha)
         if prev is not None:
-            self._mem_bytes = max(0, self._mem_bytes - len(prev))
+            self._mem_bytes = max(0, self._mem_bytes - len(prev.encode("utf-8", "replace")))
         self._mem[sha] = content
         self._mem.move_to_end(sha)
-        self._mem_bytes += len(content)
+        self._mem_bytes += len(content.encode("utf-8", "replace"))
         self._mem_meta[sha] = (float(created_at) if created_at is not None else time.time(), bool(pinned))
         self._alias_mem[alias] = sha
         self._sha_alias[sha] = alias
         while len(self._mem) > self.max_mem_items or (len(self._mem) > 1 and self._mem_bytes > _MAX_MEM_BYTES):
             old_sha, old_val = self._mem.popitem(last=False)
-            self._mem_bytes = max(0, self._mem_bytes - len(old_val))
+            self._mem_bytes = max(0, self._mem_bytes - len(old_val.encode("utf-8", "replace")))
             self._mem_meta.pop(old_sha, None)
             old_alias = self._sha_alias.pop(old_sha, None)
             if old_alias:
@@ -759,7 +810,11 @@ class FastCCRStore:
         payload_bytes = 0
         fts_bytes = 0
         expired_count = 0
+        page_count = 0
+        freelist_count = 0
+        auto_vacuum = 0
         with self._lock:
+            auto_vacuum = self._auto_vacuum_mode
             if self._writable and self._conn is not None:
                 try:
                     cur = self._conn.cursor()
@@ -782,11 +837,21 @@ class FastCCRStore:
                         ).fetchone()[0] or 0
                     except Exception:
                         fts_bytes = 0
+                    try:
+                        pc_row = cur.execute("PRAGMA page_count;").fetchone()
+                        page_count = int(pc_row[0]) if pc_row else 0
+                        fl_row = cur.execute("PRAGMA freelist_count;").fetchone()
+                        freelist_count = int(fl_row[0]) if fl_row else 0
+                        av_row = cur.execute("PRAGMA auto_vacuum;").fetchone()
+                        auto_vacuum = int(av_row[0]) if av_row else self._auto_vacuum_mode
+                        self._auto_vacuum_mode = auto_vacuum
+                    except Exception:
+                        pass
                 except Exception:
                     pass
             if not count:
                 count = len(self._mem)
-                payload_bytes = sum(len(v) for v in self._mem.values())
+                payload_bytes = sum(len(v.encode("utf-8", "replace")) for v in self._mem.values())
                 fts_bytes = 0
         return {
             "entries": count,
@@ -796,6 +861,9 @@ class FastCCRStore:
             "bytes": payload_bytes + fts_bytes,
             "payload_bytes": payload_bytes,
             "fts_bytes": fts_bytes,
+            "page_count": page_count,
+            "freelist_count": freelist_count,
+            "auto_vacuum": auto_vacuum,
         }
 
     def _forget_ram(self, sha: str, alias: str | None) -> None:
@@ -803,7 +871,7 @@ class FastCCRStore:
         if sha:
             old_val = self._mem.pop(sha, None)
             if old_val is not None:
-                self._mem_bytes = max(0, self._mem_bytes - len(old_val))
+                self._mem_bytes = max(0, self._mem_bytes - len(old_val.encode("utf-8", "replace")))
             self._mem_meta.pop(sha, None)
             old_alias = self._sha_alias.pop(sha, None)
             if old_alias:
@@ -822,23 +890,24 @@ class FastCCRStore:
 
     def purge_corrupt(self) -> int:
         """Delete every row whose payload decodes to mojibake. Returns rows deleted."""
-        if self._conn is None:
-            return 0
-        dead: list[tuple[str, str | None]] = []
-        try:
-            for sha, alias, blob in self._conn.execute("SELECT sha, alias, content FROM chunks"):
-                try:
-                    if _is_corrupt_text(_decompress_payload(blob) or ""):
-                        dead.append((sha, alias))
-                except Exception:
-                    continue
-            for sha, alias in dead:
-                self._conn.execute("DELETE FROM chunks WHERE sha = ?", (sha,))
-                self._forget(sha, alias)
-            self._conn.commit()
-        except Exception:
-            return 0
-        return len(dead)
+        with self._lock:
+            if self._conn is None:
+                return 0
+            dead: list[tuple[str, str | None]] = []
+            try:
+                for sha, alias, blob in self._conn.execute("SELECT sha, alias, content FROM chunks"):
+                    try:
+                        if _is_corrupt_text(_decompress_payload(blob) or ""):
+                            dead.append((sha, alias))
+                    except Exception:
+                        continue
+                for sha, alias in dead:
+                    self._conn.execute("DELETE FROM chunks WHERE sha = ?", (sha,))
+                    self._forget(sha, alias)
+                self._conn.commit()
+            except Exception:
+                return 0
+            return len(dead)
 
     def evict_to_size(self, max_bytes: int, *, include_pinned: bool = False) -> int:
         """Delete the oldest chunks until payload + FTS index are under `max_bytes`."""
@@ -878,7 +947,11 @@ class FastCCRStore:
                 for sha, alias in victims:
                     self._forget_ram(sha, alias)
                 if evicted:
+                    if self._auto_vacuum_mode != 2:
+                        self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL;")
                     self._conn.execute("VACUUM")
+                    av_row = self._conn.execute("PRAGMA auto_vacuum;").fetchone()
+                    self._auto_vacuum_mode = int(av_row[0]) if av_row else self._auto_vacuum_mode
             except Exception:
                 try:
                     self._conn.execute("ROLLBACK")
@@ -970,7 +1043,11 @@ class FastCCRStore:
                         for sha, alias in victims:
                             self._forget_ram(sha, alias)
                     if count:
+                        if self._auto_vacuum_mode != 2:
+                            self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL;")
                         self._conn.execute("VACUUM")
+                        av_row = self._conn.execute("PRAGMA auto_vacuum;").fetchone()
+                        self._auto_vacuum_mode = int(av_row[0]) if av_row else self._auto_vacuum_mode
                 except Exception:
                     try:
                         self._conn.execute("ROLLBACK")
@@ -1210,6 +1287,8 @@ def _file_evict(base: Path, max_entries: int, max_bytes: int, ttl_hours: int) ->
                 st = p.stat()
                 if ttl_hours > 0 and st.st_mtime < cutoff:
                     p.unlink(missing_ok=True)
+                    with _LOCK:
+                        _FILE_MEM_LRU.pop((base, p.stem), None)
                 else:
                     files.append((p, st))
             except Exception:
@@ -1218,10 +1297,12 @@ def _file_evict(base: Path, max_entries: int, max_bytes: int, ttl_hours: int) ->
         while len(files) > max_entries:
             p, _ = files.pop(0)
             p.unlink(missing_ok=True)
+            _FILE_MEM_LRU.pop((base, p.stem), None)
         total = sum(st.st_size for _, st in files)
         while files and total > max_bytes:
             p, st = files.pop(0)
             p.unlink(missing_ok=True)
+            _FILE_MEM_LRU.pop((base, p.stem), None)
             total -= st.st_size
     except Exception:
         pass
@@ -1240,6 +1321,8 @@ def _file_stats(base: Path, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, int
                 if ttl_hours > 0 and st.st_mtime < cutoff:
                     expired += 1
                     p.unlink(missing_ok=True)
+                    with _LOCK:
+                        _FILE_MEM_LRU.pop((base, p.stem), None)
                 else:
                     files.append((p, st))
             except Exception:
@@ -1419,19 +1502,29 @@ def evict_to_size(max_bytes: int, *, dir: Path | None = None) -> int:
     try:
         if dir is not None:
             base = Path(dir)
-            files = sorted(
-                (p for p in base.glob("*.txt") if p.is_file()),
-                key=lambda p: p.stat().st_mtime,
-            )
-            total = sum(p.stat().st_size for p in files)
+            dated: list[tuple[float, int, Path]] = []
+            for p in base.glob("*.txt"):
+                try:
+                    if not p.is_file():
+                        continue
+                    st = p.stat()
+                    dated.append((st.st_mtime, st.st_size, p))
+                except (FileNotFoundError, OSError):
+                    continue
+            dated.sort(key=lambda item: item[0])
+            total = sum(item[1] for item in dated)
             evicted = 0
-            for p in files:
+            for _mtime, size, p in dated:
                 if total <= max_bytes:
                     break
                 try:
-                    total -= p.stat().st_size
                     p.unlink()
+                    with _LOCK:
+                        _FILE_MEM_LRU.pop((base, p.stem), None)
+                    total -= size
                     evicted += 1
+                except FileNotFoundError:
+                    continue
                 except Exception:
                     pass
             return evicted
