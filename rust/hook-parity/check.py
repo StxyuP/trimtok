@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -44,6 +45,7 @@ BIN = PLUGIN_DIR / "bin" / ("trimtok-hook.exe" if sys.platform == "win32" else "
 HOOK_SCRIPT = {
     "pre-invocation": SCRIPTS_DIR / "agy_pre_invocation.py",
     "pre-tool-use": SCRIPTS_DIR / "agy_pre_tool_use.py",
+    "read-gate": SCRIPTS_DIR / "agy_pre_read_gate.py",
 }
 
 SCRIPT_TOKEN_RE = re.compile(r"[^'\"\s]*cmd_\d+_\d+\.(?:ps1|sh)")
@@ -134,6 +136,10 @@ def _inv(conv_id: str, **extra) -> dict:
 
 def _tool(name: str, args: dict, **extra) -> dict:
     return {"hook": "pre-tool-use", "payload": tool_payload(name, args, **extra)}
+
+
+def _read(args: dict, **extra) -> dict:
+    return {"hook": "read-gate", "payload": tool_payload("read_file", args, **extra)}
 
 
 def build_corpus() -> list[dict]:
@@ -1218,6 +1224,151 @@ def build_corpus() -> list[dict]:
             ],
         }
     )
+
+    # ------------------------------------------------------------------ #
+    # Read Gate: small dedupe, lockfile retry, <800L allow, followup
+    # ------------------------------------------------------------------ #
+    sc.append(
+        {
+            "name": "read-gate-small-whole-file-dedupe",
+            "fixtures": [
+                text_file("work/small.py", "".join(f"x_{i} = {i}\n" for i in range(40))),
+            ],
+            "steps": [
+                {**_read({"Path": "{SANDBOX}/work/small.py"}, stepIdx=1), "expect_exact": {"decision": "allow"}},
+                {**_read({"Path": "{SANDBOX}/work/small.py"}, stepIdx=2), "expect_contains": ["[trimtok read dedupe]"]},
+                {**_read({"Path": "{SANDBOX}/work/small.py"}, stepIdx=3), "expect_exact": {"decision": "allow"}},
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-lockfile-retry-no-double-deny",
+            "fixtures": [
+                text_file(
+                    "work/package-lock.json",
+                    "{\n"
+                    + ',\n'.join(f'  "pkg_{i}": {{"version": "1.0.{i}", "integrity": "sha512-{"a" * 80}"}}' for i in range(360))
+                    + "\n}\n",
+                ),
+            ],
+            "steps": [
+                {
+                    **_read({"Path": "{SANDBOX}/work/package-lock.json"}, stepIdx=1),
+                    "expect_contains": ["[trimtok lockfile gate]"],
+                },
+                {
+                    **_read({"Path": "{SANDBOX}/work/package-lock.json"}, stepIdx=2),
+                    "expect_exact": {"decision": "allow"},
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-short-code-under-800-lines-allow",
+            "fixtures": [
+                text_file(
+                    "work/short_wide.py",
+                    "".join(f"VAR_{i} = '{'z' * 190}'\n" for i in range(200)),
+                ),
+            ],
+            "steps": [
+                {**_read({"Path": "{SANDBOX}/work/short_wide.py"}, stepIdx=1), "expect_exact": {"decision": "allow"}},
+                {
+                    **_read({"Path": "{SANDBOX}/work/short_wide.py"}, stepIdx=2),
+                    "expect_contains": ["[trimtok read dedupe]"],
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-bounded-slice-followup-chars",
+            "fixtures": [
+                text_file(
+                    "work/app.py",
+                    "".join(f"# \u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 {i}\n" for i in range(50)),
+                ),
+            ],
+            "seed_state": {
+                "conv_id": "conv-main",
+                "data": {
+                    "threshold": 0,
+                    "last_idle_ts": "",
+                    "last_prewarn_ts": "",
+                    "last_ctx": 0,
+                    "step_seq": 1,
+                    "seen_reads": {
+                        "skel:{NORM_WORK_FILE}": {
+                            "mtime_ns": "{MTIME_NS:work/app.py}",
+                            "step": 1,
+                            "ts": "{NOW_TS}",
+                        }
+                    },
+                    "seen_searches": {},
+                },
+            },
+            "steps": [
+                {
+                    **_read({"Path": "{WORK_FILE}", "StartLine": 1, "EndLine": 10}, stepIdx=2),
+                    "expect_exact": {"decision": "allow"},
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-contiguous-union-cover",
+            "fixtures": [
+                text_file("work/app.py", "".join(f"line_{i} = {i}\n" for i in range(60))),
+            ],
+            "steps": [
+                {**_read({"Path": "{WORK_FILE}", "StartLine": 1, "EndLine": 20}, stepIdx=1), "expect_exact": {"decision": "allow"}},
+                {**_read({"Path": "{WORK_FILE}", "StartLine": 21, "EndLine": 40}, stepIdx=2), "expect_exact": {"decision": "allow"}},
+                {
+                    **_read({"Path": "{WORK_FILE}", "StartLine": 10, "EndLine": 30}, stepIdx=3),
+                    "expect_contains": ["[trimtok read dedupe]"],
+                },
+            ],
+        }
+    )
+    sc.append(
+        {
+            "name": "read-gate-single-line-json-retry-allows",
+            "fixtures": [
+                {
+                    "rel": "work/huge_one_line.json",
+                    "raw": True,
+                    "lines": ['{"blob":"' + ("a" * 40_000) + '"}\n'],
+                },
+                {
+                    "rel": "state.json",
+                    "lines": [
+                        json.dumps(
+                            {
+                                "step_seq": 1,
+                                "seen_reads": {
+                                    "single_line:{NORM:work/huge_one_line.json}|1": {
+                                        "mtime_ns": "{MTIME_NS:work/huge_one_line.json}",
+                                        "step": 1,
+                                        "warned": True,
+                                    }
+                                },
+                            }
+                        )
+                    ],
+                },
+            ],
+            "steps": [
+                {
+                    "hook": "read-gate",
+                    **_read({"Path": "{WORK_DIR}/huge_one_line.json"}, stepIdx=2),
+                    "expect_decision": "allow",
+                },
+            ],
+        }
+    )
     return sc
 
 
@@ -1235,8 +1386,11 @@ def _scrub_env() -> dict:
 
 def _subst(value, mapping: dict):
     if isinstance(value, str):
+        if value in mapping:
+            return mapping[value]
         for key, repl in mapping.items():
-            value = value.replace(key, repl)
+            if isinstance(repl, str):
+                value = value.replace(key, repl)
         return value
     if isinstance(value, list):
         return [_subst(v, mapping) for v in value]
@@ -1245,16 +1399,21 @@ def _subst(value, mapping: dict):
     return value
 
 
-def fixture_texts(scenario: dict) -> dict[str, str]:
+def fixture_texts(scenario: dict, *, only_dynamic: bool = False) -> dict[str, str]:
     """Build every fixture file's text with one shared `now`.
 
-    Both sides receive identical bytes, so a transcript's `created_at` is the
-    same string on both sides (and therefore the same string lands in state).
+    When `only_dynamic=True`, return only fixtures whose content contains a
+    `created_at_ago` timestamp so static file fixtures keep their `st_mtime_ns`
+    across multi-step read-gate scenarios.
     """
     texts: dict[str, str] = {}
     for fx in scenario.get("fixtures", []):
         if fx.get("raw"):
-            texts[fx["rel"]] = "".join(fx["lines"])
+            if not only_dynamic:
+                texts[fx["rel"]] = "".join(fx["lines"])
+            continue
+        has_dynamic = any(isinstance(e, dict) and "created_at_ago" in e for e in fx["lines"])
+        if only_dynamic and not has_dynamic:
             continue
         out_lines = []
         for entry in fx["lines"]:
@@ -1346,7 +1505,7 @@ class Side:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
 
-    def write_fixtures(self, scenario: dict, *, seed: bool = True) -> None:
+    def write_fixtures(self, scenario: dict, *, seed: bool = True, now_ts: float | None = None) -> None:
         """Write the scenario's fixture files and (optionally) the seed state."""
         self.write_fixture_texts(fixture_texts(scenario))
         if not seed:
@@ -1354,8 +1513,13 @@ class Side:
         seed_state = scenario.get("seed_state")
         if not seed_state:
             return
-        mapping = dict(self.mapping)
+        mapping: dict = dict(self.mapping)
         mapping["{NORM_WORK_FILE}"] = self.norm_work_file()
+        mapping["{NOW_TS}"] = time.time() if now_ts is None else now_ts
+        for fx in scenario.get("fixtures", []):
+            fx_path = self.root / fx["rel"]
+            if fx_path.is_file():
+                mapping[f"{{MTIME_NS:{fx['rel']}}}"] = fx_path.stat().st_mtime_ns
         data = _subst(seed_state["data"], mapping)
         digest = hashlib.sha256(seed_state["conv_id"].encode("utf-8")).hexdigest()[:16]
         target = self.state / f"conv_{digest}.json"
@@ -1479,6 +1643,26 @@ def _script_paths(obj) -> list[str]:
     return found
 
 
+def _norm_state(obj):
+    """Collapse per-sandbox file mtime_ns and skel timestamps before state diff."""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k == "mtime_ns" and isinstance(v, int) and v > 1000:
+                out[k] = "<MTIME>"
+            elif isinstance(k, str) and k.startswith("skel:") and isinstance(v, dict):
+                nv = _norm_state(v)
+                if isinstance(nv.get("ts"), (int, float)):
+                    nv["ts"] = "<TS>"
+                out[k] = nv
+            else:
+                out[k] = _norm_state(v)
+        return out
+    if isinstance(obj, list):
+        return [_norm_state(v) for v in obj]
+    return obj
+
+
 def _norm_script_bytes(data: bytes, side: Side) -> bytes:
     text = data.decode("utf-8", "replace")
     text = text.replace(side.root_posix, "<SIDE>").replace(side.root_bs, "<SIDE>")
@@ -1521,17 +1705,19 @@ def run_scenario(scenario: dict, tmp_root: Path, index: int) -> tuple[int, list[
         "python": Side(tmp_root / f"s{index:03d}" / "py", "python"),
         "rust": Side(tmp_root / f"s{index:03d}" / "rust", "rust"),
     }
+    shared_now = time.time()
     for side in sides.values():
-        side.write_fixtures(scenario)
+        side.write_fixtures(scenario, now_ts=shared_now)
 
     compared = 0
     for step_no, step in enumerate(scenario["steps"], 1):
         hook = step["hook"]
         # refresh transcript timestamps once per step, shared by both sides, so
         # the idle age is measured from the same created_at string on both.
-        texts = fixture_texts(scenario)
-        for side in sides.values():
-            side.write_fixture_texts(texts)
+        texts = fixture_texts(scenario, only_dynamic=True)
+        if texts:
+            for side in sides.values():
+                side.write_fixture_texts(texts)
         outputs: dict[str, dict] = {}
         for kind, side in sides.items():
             if "raw" in step:
@@ -1589,8 +1775,8 @@ def run_scenario(scenario: dict, tmp_root: Path, index: int) -> tuple[int, list[
         compared += 1
 
     # conversation state files must match semantically
-    py_state = _norm_side(sides["python"].state_snapshot(), sides["python"])
-    rs_state = _norm_side(sides["rust"].state_snapshot(), sides["rust"])
+    py_state = _norm_state(_norm_side(sides["python"].state_snapshot(), sides["python"]))
+    rs_state = _norm_state(_norm_side(sides["rust"].state_snapshot(), sides["rust"]))
     if set(py_state) != set(rs_state):
         problems.append(f"{scenario['name']}: state files differ: {sorted(py_state)} vs {sorted(rs_state)}")
     for name in sorted(set(py_state) & set(rs_state)):

@@ -103,6 +103,7 @@ def smart_skeletonize_code(
     line_nos: list[int] | None = None,
     focus_lines: set[int] | list[int] | None = None,
     deadline: Any | None = None,
+    arg_style: str = "hermes",
 ) -> tuple[str, int, int]:
     """Line-anchored AST skeleton: keeps every signature, type and decorator.
 
@@ -236,11 +237,16 @@ def smart_skeletonize_code(
         file_e = line_nos[e - 1] if use_prefixes else e  # type: ignore[index]
         omitted = file_e - file_s + 1
         marker_prefix = line_prefixes[s - 1] if use_prefixes else ""  # type: ignore[index]
+        nav_hint = (
+            f"read_file(StartLine={file_s}, EndLine={file_e})"
+            if arg_style == "agy"
+            else f"read_file(offset={file_s}, limit={omitted})"
+        )
         # The marker must remain a valid Python statement: a bare comment line
         # would be an IndentationError when it is the only statement of a body.
         marker = (
             f"{marker_prefix}{ind}pass  # [tt:body L{file_s}-L{file_e} ({omitted}L of {fn}){ref_tag} "
-            f"-> use read_file(offset={file_s}, limit={omitted}) or trimtok_retrieve]"
+            f"-> use {nav_hint} or trimtok_retrieve]"
         )
         out.append(marker)
         cur = e + 1

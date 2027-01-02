@@ -97,6 +97,7 @@ _GENERIC_SYM_RE = re.compile(
 _MD_HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
 _YAML_TOP_KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+)\s*:(?:\s|$)")
 _TOML_SECTION_RE = re.compile(r"^\s*(\[\[?[^\[\]]+\]\]?)\s*$")
+_JSON_KEY_RE = re.compile(r'^([ \t]*)"((?:\\.|[^"\\])+)"\s*:')
 
 
 def _is_high_noise_file(path: pathlib.Path) -> bool:
@@ -227,25 +228,127 @@ def _python_outline(text: str) -> list[str]:
     return out
 
 
+def _is_recent_skeleton_followup(
+    seen: dict[str, Any],
+    norm_path: str,
+    mtime_ns: int,
+    now_secs: float,
+    window_s: float = 300.0,
+) -> bool:
+    """Return True when a recent skeleton denial for norm_path matches mtime_ns within window_s."""
+    sk = seen.get(f"skel:{norm_path}")
+    if not isinstance(sk, dict) or sk.get("mtime_ns") != mtime_ns:
+        return False
+    try:
+        age = int(now_secs) - int(float(sk.get("ts", 0.0)))
+    except (TypeError, ValueError):
+        return False
+    return 0 <= age <= int(window_s)
+
+
+def _slice_char_count(path: pathlib.Path, start_line: int, eff_end: int) -> int:
+    """Count decoded UTF-8 characters (with replacement) for [start_line..eff_end]."""
+    total = 0
+    with path.open("rb") as fh:
+        for idx, raw_line in enumerate(fh, 1):
+            if idx < start_line:
+                continue
+            total += len(raw_line.decode("utf-8", errors="replace"))
+            if idx >= eff_end:
+                break
+    return total
+
+
+def _find_brace_end(lines: list[str], start_line: int, max_lookahead: int = 5) -> int | None:
+    """Find closing brace line for a block opened on or shortly after start_line."""
+    n = len(lines)
+    depth = 0
+    opened = False
+    in_quote: str | None = None
+    in_block_comment = False
+    for idx in range(start_line - 1, n):
+        if not opened and idx >= start_line - 1 + max_lookahead:
+            return None
+        line = lines[idx]
+        i = 0
+        llen = len(line)
+        while i < llen:
+            ch = line[i]
+            nxt = line[i + 1] if i + 1 < llen else ""
+            if in_block_comment:
+                if ch == "*" and nxt == "/":
+                    in_block_comment = False
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if in_quote is not None:
+                if ch == "\\":
+                    i += 2
+                    continue
+                if ch == in_quote:
+                    in_quote = None
+                i += 1
+                continue
+            if ch == "/" and nxt == "/":
+                break
+            if ch == "/" and nxt == "*":
+                in_block_comment = True
+                i += 2
+                continue
+            if ch in ('"', "'", "`"):
+                in_quote = ch
+                i += 1
+                continue
+            if ch == "{":
+                depth += 1
+                opened = True
+            elif ch == "}" and opened:
+                depth -= 1
+                if depth == 0:
+                    return idx + 1
+            elif ch == ";" and not opened:
+                return None
+            i += 1
+    return None
+
+
 def _generic_outline(lines: list[str]) -> list[str]:
-    """Extract language-agnostic symbol headers with line numbers."""
-    out: list[str] = []
+    """Extract language-agnostic symbol headers with L{start}-{end} ({n}L) spans."""
+    syms: list[tuple[int, int, str]] = []
     for idx, line in enumerate(lines, 1):
         m = _GENERIC_SYM_RE.match(line)
         if m:
-            indent = "  " if len(m.group("indent")) >= 2 else ""
+            ind_width = len(m.group("indent").expandtabs(4))
             sig = line.strip()
             if len(sig) > 100:
                 sig = sig[:97] + "..."
-            out.append(f"{indent}L{idx}: {sig}")
+            syms.append((idx, ind_width, sig))
+    eof = len(lines)
+    out: list[str] = []
+    for i, (start, ind_width, sig) in enumerate(syms):
+        end: int | None = _find_brace_end(lines, start)
+        if end is None:
+            end = eof
+            for next_start, next_ind, _ in syms[i + 1 :]:
+                if next_ind <= ind_width:
+                    end = max(start, next_start - 1)
+                    break
+        else:
+            end = max(start, min(end, eof))
+        prefix = "  " if ind_width >= 2 else ""
+        span = end - start + 1
+        out.append(f"{prefix}L{start}-{end} ({span}L): {sig}")
     return out
 
 
 def _structured_outline(path: pathlib.Path, text: str, lines: list[str]) -> list[str]:
-    """Extract compact structural outline for large Markdown, JSON, YAML, or TOML files."""
+    """Extract compact structural outline with L{start}-{end} spans for Markdown, JSON, YAML, or TOML."""
     ext = path.suffix.lower()
+    eof = len(lines)
     out: list[str] = []
     if ext in {".md", ".markdown"}:
+        headings: list[tuple[int, int, str]] = []
         in_fence = False
         for idx, line in enumerate(lines, 1):
             if line.lstrip().startswith(("```", "~~~")):
@@ -255,36 +358,79 @@ def _structured_outline(path: pathlib.Path, text: str, lines: list[str]) -> list
                 continue
             m = _MD_HEADING_RE.match(line)
             if m:
-                out.append(f"L{idx}: {m.group(1)} {m.group(2)[:90]}")
+                headings.append((idx, len(m.group(1)), m.group(2)[:90]))
+        for i, (s, level, title) in enumerate(headings):
+            e = eof
+            for next_s, next_level, _ in headings[i + 1 :]:
+                if next_level <= level:
+                    e = max(s, next_s - 1)
+                    break
+            out.append(f"L{s}-{e}: {'#' * level} {title}")
         return out
     if ext == ".json":
+        obj: Any = None
+        parsed = False
         try:
             obj = json.loads(text)
+            parsed = True
         except Exception:
-            return []
-        if isinstance(obj, dict):
+            pass
+        if parsed and isinstance(obj, list):
+            out.append(f"Array[{len(obj)}]")
+            if obj and isinstance(obj[0], dict):
+                out.append(f"  item[0] keys: {', '.join(list(obj[0].keys())[:20])}")
+            return out
+        first_non_ws = text.lstrip()[:1]
+        if first_non_ws == "{":
+            raw_keys: list[tuple[int, int, str]] = []
+            for idx, line in enumerate(lines, 1):
+                m = _JSON_KEY_RE.match(line)
+                if m:
+                    ind_len = len(m.group(1).expandtabs(4))
+                    raw_keys.append((idx, ind_len, m.group(2)))
+            if raw_keys:
+                indented = [ind for _, ind, _ in raw_keys if ind > 0]
+                target_ind = min(indented) if indented else 0
+                top_keys = [(idx, k) for idx, ind, k in raw_keys if ind == target_ind]
+                for i, (s, k) in enumerate(top_keys[:80]):
+                    e = max(s, top_keys[i + 1][0] - 1) if i + 1 < len(top_keys) else eof
+                    if parsed and isinstance(obj, dict) and k in obj:
+                        v = obj[k]
+                        vtype = type(v).__name__
+                        extra = f"({len(v)})" if isinstance(v, (list, dict, str)) else ""
+                        out.append(f'L{s}-{e}: "{k}": {vtype}{extra}')
+                    else:
+                        out.append(f'L{s}-{e}: "{k}"')
+                if len(top_keys) > 80:
+                    out.append(f"  ... (+{len(top_keys) - 80} more keys)")
+                return out
+        if parsed and isinstance(obj, dict):
             for k, v in list(obj.items())[:80]:
                 vtype = type(v).__name__
                 extra = f"({len(v)})" if isinstance(v, (list, dict, str)) else ""
                 out.append(f'  "{k}": {vtype}{extra}')
             if len(obj) > 80:
                 out.append(f"  ... (+{len(obj) - 80} more keys)")
-        elif isinstance(obj, list):
-            out.append(f"Array[{len(obj)}]")
-            if obj and isinstance(obj[0], dict):
-                out.append(f"  item[0] keys: {', '.join(list(obj[0].keys())[:20])}")
         return out
     if ext in {".yaml", ".yml"}:
+        entries: list[tuple[int, str]] = []
         for idx, line in enumerate(lines, 1):
             m = _YAML_TOP_KEY_RE.match(line)
             if m:
-                out.append(f"L{idx}: {m.group(1)}:")
+                entries.append((idx, m.group(1)))
+        for i, (s, key) in enumerate(entries):
+            e = max(s, entries[i + 1][0] - 1) if i + 1 < len(entries) else eof
+            out.append(f"L{s}-{e}: {key}:")
         return out
     if ext == ".toml":
+        sections: list[tuple[int, str]] = []
         for idx, line in enumerate(lines, 1):
             m = _TOML_SECTION_RE.match(line)
             if m:
-                out.append(f"L{idx}: {m.group(1)}")
+                sections.append((idx, m.group(1)))
+        for i, (s, sec) in enumerate(sections):
+            e = max(s, sections[i + 1][0] - 1) if i + 1 < len(sections) else eof
+            out.append(f"L{s}-{e}: {sec}")
         return out
     return out
 
@@ -306,11 +452,22 @@ def _build_skeleton_reason(path: pathlib.Path, text: str, lines: list[str], max_
         body = "\n".join(outline)
     elif ext in CODE_EXTS:
         try:
-            import trimtok
+            if ext == ".py":
+                from trimtok.pruners.skeleton import smart_skeletonize_code
 
-            skel = trimtok.skeletonize_code(text, max_body_lines=2)
-            if skel and len(skel) < len(text) * 0.65:
-                body = skel
+                skel, saved, _folded = smart_skeletonize_code(
+                    text,
+                    min_body_lines=15,
+                    arg_style="agy",
+                )
+                if saved > 0 and skel and len(skel) < len(text) * 0.65:
+                    body = skel
+            else:
+                import trimtok
+
+                skel = trimtok.skeletonize_code(text, max_body_lines=2)
+                if skel and len(skel) < len(text) * 0.65:
+                    body = skel
         except Exception:
             pass
 
@@ -321,7 +478,7 @@ def _build_skeleton_reason(path: pathlib.Path, text: str, lines: list[str], max_
     approx_tokens = len(text) // 4
     header = (
         f"[trimtok auto-skeleton] {path.name} ({len(lines)} lines, {len(text) / 1024:.1f} KB, ~{approx_tokens:,} tokens)\n"
-        "Whole-file read intercepted to save context. Use read_file(StartLine=..., EndLine=...) for exact sections, "
+        "Whole-file read intercepted to save context. Request targeted <=150L slices via read_file(StartLine=..., EndLine=...), "
         "or repeat the same read_file call once to read raw."
     )
     footer = f"\nCCR ref: {ref}" if ref else ""
@@ -473,6 +630,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
     eff_end, max_line_bytes, max_line_no, slice_bytes = _inspect_slice_metrics(path, start_line, req_end)
 
     # 2. Giant single-line spill guard (>20 KB on any inspected line)
+    single_line_retry = False
     if max_line_bytes > single_line_limit and not noise_retry:
         sl_key = f"single_line:{norm_path}|{start_line}"
         with FileLock(str(cpath) + ".lock"):
@@ -492,6 +650,7 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                 seen[sl_key] = {"mtime_ns": mtime_ns, "step": step_idx or 0, "warned": True}
             else:
                 seen.pop(sl_key, None)
+                single_line_retry = True
             state["seen_reads"] = seen
             save_conv_state(cpath, state)
         if not is_retry:
@@ -520,9 +679,11 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
             return {"decision": "deny", "reason": reason}
 
     # 3. Contiguous-union & sub-slice duplicate read dedupe
+    followup_chars: int | None = None
     if dedupe_enabled:
         read_key = f"{norm_path}|{start_line}|{eff_end}"
         dup_deny: dict[str, Any] | None = None
+        dedupe_override = False
         with FileLock(str(cpath) + ".lock"):
             state = parse_conv_state(load_json_dict(cpath))
             seen = state["seen_reads"]
@@ -541,6 +702,8 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                                 "Reuse them, read a different range, or retry once if needed."
                             ),
                         }
+                    else:
+                        dedupe_override = True
                 else:
                     subwarn_key = f"subwarn:{norm_path}|{start_line}|{eff_end}"
                     prev_sw = seen.get(subwarn_key)
@@ -562,8 +725,11 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                         }
                     else:
                         seen.pop(subwarn_key, None)
+                        dedupe_override = True
 
             if dup_deny is None and is_bounded:
+                if _is_recent_skeleton_followup(seen, norm_path, mtime_ns, time.time(), 300.0):
+                    followup_chars = _slice_char_count(path, start_line, eff_end)
                 seen[read_key] = {"mtime_ns": mtime_ns, "step": step_idx, "warned": False}
                 if len(seen) > MAX_TRACKED_READS:
                     sorted_k = sorted(seen.keys(), key=lambda k: int((seen[k] or {}).get("step", 0)))
@@ -584,9 +750,26 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                 shape="dedupe",
             )
             return dup_deny
+        if dedupe_override:
+            log_agy_event(
+                hook="tool",
+                cmd="read_file",
+                gate="override_repeat",
+                before=max(1, slice_bytes),
+                after=max(1, slice_bytes),
+                ms=(time.perf_counter() - started) * 1000.0,
+                kind="read_dedupe_override",
+                shape="dedupe",
+            )
 
     # 4. Whole-file Auto-Skeleton Gate (unbounded reads only)
-    if not is_bounded and (ext in CODE_EXTS or ext in STRUCTURED_EXTS) and file_size >= min_bytes:
+    if (
+        not is_bounded
+        and not noise_retry
+        and not single_line_retry
+        and (ext in CODE_EXTS or ext in STRUCTURED_EXTS)
+        and file_size >= min_bytes
+    ):
         skel_key = f"skel:{norm_path}"
         is_skel_retry = False
         with FileLock(str(cpath) + ".lock"):
@@ -654,6 +837,18 @@ def handle_pre_read(payload: dict[str, Any]) -> dict[str, Any]:
                     seen.pop(old_k, None)
             state["seen_reads"] = seen
             save_conv_state(cpath, state)
+
+    if followup_chars is not None:
+        log_agy_event(
+            hook="retrieve_out",
+            cmd="read_file_followup",
+            gate="followup",
+            before=followup_chars,
+            after=followup_chars,
+            ms=(time.perf_counter() - started) * 1000.0,
+            kind="skeleton_followup",
+            shape="code" if ext in CODE_EXTS else "structured",
+        )
 
     return allow
 
