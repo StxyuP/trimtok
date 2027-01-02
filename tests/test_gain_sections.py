@@ -61,6 +61,20 @@ class GainSectionsTest(unittest.TestCase):
         empty.write_text("", encoding="utf-8")
         self.assertIn("no usage logged", gain_summary(empty))
 
+    def test_exec_kind_excluded_from_breakdowns_and_avg_latency(self) -> None:
+        extra = Path(self.tmp.name) / "exec_mix.jsonl"
+        rows = [
+            _row(before=10_000, after=2_000, saved=8_000, shape="repeat", cmd="pytest", ms=10.0),
+            _row(before=90_000, after=1_000, saved=89_000, kind="exec", shape="exec_only", cmd="ccr_exec_cmd", ms=500.0),
+        ]
+        extra.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        out = gain_summary(extra)
+        self.assertIn("1 folds", out)
+        self.assertIn("total: 10,000 -> 2,000 chars (80.0% saved, 8,000 chars)", out)
+        self.assertIn("avg latency: 10.0ms per transform", out)
+        self.assertNotIn("exec_only", out)
+        self.assertNotIn("ccr_exec_cmd", out)
+
     def test_other_gates_and_followups_reported(self) -> None:
         extra = Path(self.tmp.name) / "extra.jsonl"
         rows = [

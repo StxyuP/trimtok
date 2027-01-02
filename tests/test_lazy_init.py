@@ -48,3 +48,14 @@ def test_plugin_attributes_resolve_lazily() -> None:
         "assert 'register' in dir(trimtok)\n"
     )
     assert p.returncode == 0, p.stderr
+
+
+def test_v6_submodules_resolve_lazily_without_plugin() -> None:
+    p = _run(
+        "import sys, trimtok\n"
+        "for name in ('delta', 'exec_lane', 'json_envelope', 'signal_renderer', 'spill', 'strategies'):\n"
+        "    mod = getattr(trimtok, name)\n"
+        "    assert mod.__name__ == f'trimtok.{name}', mod.__name__\n"
+        "assert 'trimtok._plugin' not in sys.modules, 'eager _plugin import'\n"
+    )
+    assert p.returncode == 0, p.stderr

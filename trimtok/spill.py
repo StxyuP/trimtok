@@ -16,19 +16,16 @@ from pathlib import Path
 
 _LABEL_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _EXCLUDE_ENTRY = ".trimtok/spill/"
+# Only shapes not covered by Rust `trimtok.policy.looks_secret` (`SECRET_PATTERNS`):
+# digits in PEM headers (e.g. ED25519/PKCS8), AWS ASIA keys, underscores in gh*_ /
+# github_pat_ tokens, lowercase Bearer, and auth_token assignments.
 _SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{22,}\b"),
-    re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."),
-    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-._~+/=]{20,}"),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"\bASIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{22,})\b"),
     re.compile(
-        r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)"
-        r"\s*[:=]\s*['\"]?\S{8,}['\"]?"
+        r"(?i)\b(?:bearer\s+[A-Za-z0-9\-._~+/=]{20,}"
+        r"|auth[_-]?token\s*[:=]\s*['\"]?\S{8,}['\"]?)"
     ),
 )
 
@@ -82,9 +79,9 @@ def spill_dir(cwd: str | Path | None = None) -> Path:
 
 
 def _looks_secret(content: str) -> bool:
-    """Check if content appears to contain secrets via policy module or regex."""
+    """Check if content appears to contain secrets via policy.looks_secret plus gap patterns."""
     try:
-        from trimtok.policy import looks_secret as policy_looks_secret
+        from .policy import looks_secret as policy_looks_secret
 
         if policy_looks_secret(content):
             return True

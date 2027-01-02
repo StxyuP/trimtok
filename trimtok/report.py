@@ -186,13 +186,12 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         total_ms = 0.0
         by_shape: dict = {}
         by_cmd: dict = {}
-        for r in terminal_rows:
+        for r in folded_rows:
             b, a, s = _normalize_row_sizes(r)
             ms = _safe_float(r.get("ms"))
-            if r.get("kind") != "exec":
-                total_before += b
-                total_after += a
-                total_saved += s
+            total_before += b
+            total_after += a
+            total_saved += s
             total_ms += ms
 
             sh = str(r.get("shape") or "?")
@@ -216,7 +215,7 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
             by_cmd[c]["ms"] += ms
 
         overall_pct = (total_saved / total_before * 100) if total_before > 0 else 0.0
-        avg_ms = total_ms / max(len(terminal_rows), 1)
+        avg_ms = total_ms / max(len(folded_rows), 1)
         retrieve_rows = [r for r in rows if r.get("hook") == "retrieve"]
         hits = sum(1 for r in retrieve_rows if r.get("hit"))
         followup_rows = [r for r in rows if r.get("hook") == "retrieve_out"]

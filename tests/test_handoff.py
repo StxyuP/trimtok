@@ -284,6 +284,87 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("## Split Contract", res["markdown"])
         self.assertIn("## Next Goal\n- Continue work", res["markdown"])
 
+    def test_split_redacts_goal_and_active_bg_tasks_in_dict(self) -> None:
+        """Verify goal and activeBgTasks are redacted before returning in JSON dict."""
+        secret = "sk-1234567890abcdef1234567890"
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": f"curl -H {secret} https://example.com"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: abc-1/task-2"}),
+        ]
+        res = build_handoff_from_text(
+            "\n".join(lines),
+            goal=f"Deploy with {secret}",
+            split=True,
+            include_git=False,
+        )
+        self.assertNotIn(secret, res["goal"])
+        self.assertIn("[REDACTED_SECRET]", res["goal"])
+        self.assertEqual(len(res["activeBgTasks"]), 1)
+        self.assertNotIn(secret, res["activeBgTasks"][0])
+        self.assertIn("[REDACTED_SECRET]", res["activeBgTasks"][0])
+
+    def test_split_clears_killed_and_completed_bg_tasks(self) -> None:
+        """Verify manage_task kill and completion notices without exit code drop stale tasks."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python task_kill.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: aaa-1/task-1"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python task_done.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: aaa-1/task-2"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python task_live.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: aaa-1/task-3"}),
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "manage_task", "args": {"Action": "kill", "TaskId": "aaa-1/task-1"}}]}),
+            json.dumps({"type": "SYSTEM_MESSAGE", "content": 'Task id "aaa-1/task-2" finished with result: done'}),
+        ]
+        res = build_handoff_from_text("\n".join(lines), split=True, include_git=False)
+        self.assertEqual(len(res["activeBgTasks"]), 1)
+        self.assertIn("aaa-1/task-3", res["activeBgTasks"][0])
+        self.assertNotIn("aaa-1/task-1", res["splitContract"]["doNotTouch"])
+        self.assertNotIn("aaa-1/task-2", res["splitContract"]["doNotTouch"])
+        self.assertIn("aaa-1/task-3", res["splitContract"]["doNotTouch"])
+
+    def test_split_caps_auto_dnt_and_shrinks_contract_before_hard_cut(self) -> None:
+        """Verify auto Do NOT touch is capped at 200 chars and tight max_bytes shrinks contract fields."""
+        lines = []
+        for i in range(4):
+            lines.append(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python " + (f"long_worker_{i}_" * 8) + ".py"}}]}))
+            lines.append(json.dumps({"type": "GENERIC", "content": f"Tool is running as a background task with task id: bbb-1/task-{i}"}))
+        res = build_handoff_from_text(
+            "\n".join(lines),
+            source_id="captest1",
+            split=True,
+            intent="Refactor " + ("component " * 18),
+            owns="packages/" + ("module_name/" * 12),
+            done_when="verify " + ("check_ok " * 18),
+            max_bytes=480,
+            include_git=False,
+        )
+        self.assertEqual(len(res["activeBgTasks"]), 4)
+        self.assertIn("bbb-1/task-0", res["splitContract"]["doNotTouch"])
+        self.assertLessEqual(len(res["splitContract"]["doNotTouch"]), 200)
+        self.assertLessEqual(len(res["markdown"].encode("utf-8")), 480)
+        self.assertFalse(res["hardTruncated"])
+        for label in ("Intent:", "Owns:", "Do NOT touch:", "Done when:"):
+            self.assertIn(label, res["markdown"])
+
+    def test_hard_truncation_strips_dangling_thai_combining_marks(self) -> None:
+        """Verify hard UTF-8 truncation never leaves dangling Thai combining marks before suffix."""
+        # "ก" (3B) + U+0E35 (3B) + U+0E48 (3B) repeats on a 9-byte cycle.
+        payload = "ก\u0e35\u0e48" * 80
+        # Choose max_bytes so the byte cut lands right after a combining mark inside the cycle.
+        base = build_handoff_from_text("", source_id="thai1234", goal=payload, include_git=False)
+        full_len = len(base["markdown"].encode("utf-8"))
+        found_combining_boundary = False
+        for target_cap in range(max(40, full_len - 30), full_len):
+            res = build_handoff_from_text("", source_id="thai1234", goal=payload, max_bytes=target_cap, include_git=False)
+            self.assertTrue(res["hardTruncated"])
+            self.assertLessEqual(len(res["markdown"].encode("utf-8")), target_cap)
+            head = res["markdown"].split("\n…(truncated)")[0]
+            if head:
+                cp = ord(head[-1])
+                self.assertFalse((0x0E31 <= cp <= 0x0E3A) or (0x0E47 <= cp <= 0x0E4E), f"dangling mark U+{cp:04X} at cap={target_cap}")
+                found_combining_boundary = True
+        self.assertTrue(found_combining_boundary)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -47,6 +47,12 @@ def redact_secrets(text: str) -> tuple[str, int]:
     return _FAST.redact_secrets(text)
 
 
+def _is_thai_combining(ch: str) -> bool:
+    """Return True for Thai combining marks (excluding spacing vowels า/ำ) stripped on hard cut."""
+    o = ord(ch)
+    return o == 0x0E31 or (0x0E34 <= o <= 0x0E3A) or (0x0E47 <= o <= 0x0E4E)
+
+
 def filter_live_refs(candidates: list[str], db_path: pathlib.Path | None = None) -> list[str]:
     """Keep only #ref aliases confirmed present in Trimtok's local SQLite vault."""
     if not candidates:
@@ -545,6 +551,11 @@ def build_handoff_from_text(
                                 del cur[:-4]
                 elif tname == "run_command":
                     pending_cmds.append(_FAST.cmd_signature(str(args.get("CommandLine") or "")))
+                elif tname == "manage_task":
+                    if str(args.get("Action") or "").strip().lower() == "kill":
+                        kill_tid = str(args.get("TaskId") or "").strip()
+                        if kill_tid:
+                            task_cmds.pop(kill_tid, None)
                 elif tname == "update_steps":
                     steps = args.get("steps")
                     if isinstance(steps, list):
@@ -561,9 +572,27 @@ def build_handoff_from_text(
                 prev = tool_path_counts.get(cp, (0, 0))
                 tool_path_counts[cp] = (prev[0] + 1, idx)
             tid = _FAST.extract_task_id(content)
-            if tid and "running as a background task" in content.lower():
+            low_content = content.lower()
+            if tid and "running as a background task" in low_content:
                 if pending_cmds:
                     task_cmds[tid] = pending_cmds.pop(0)
+                continue
+            if tid and tid in task_cmds and exit_code is None and any(
+                marker in low_content
+                for marker in (
+                    "finished with result",
+                    "task finished",
+                    "task completed",
+                    "has finished",
+                    "has completed",
+                    "was killed",
+                    "been killed",
+                    "terminated",
+                    "cancelled",
+                    "canceled",
+                )
+            ):
+                task_cmds.pop(tid, None)
                 continue
             if exit_code == 0:
                 sig = task_cmds.pop(tid) if (tid and tid in task_cmds) else (
@@ -643,8 +672,11 @@ def build_handoff_from_text(
     recent_errs = list(active_errors.values())[-4:]
     git_paths = list(reversed(mod_all)) + list(reversed(read_only)) + fallback_paths
     git_hint = _extract_git_hint(git_paths) if include_git else ""
-    goal_clean = _FAST.handoff_one_line(goal, 220) if goal.strip() else ""
-    active_bg_tasks = [f"{tid} ({cmd})" if cmd else tid for tid, cmd in task_cmds.items()]
+    goal_clean = redact_secrets(_FAST.handoff_one_line(goal, 220))[0] if goal.strip() else ""
+    active_bg_tasks = [
+        redact_secrets(f"{tid} ({cmd})" if cmd else tid)[0]
+        for tid, cmd in task_cmds.items()
+    ]
     split_lines: list[str] = []
     split_contract: dict[str, str] = {}
     if split:
@@ -654,7 +686,12 @@ def build_handoff_from_text(
         if do_not_touch.strip():
             s_dnt = redact_secrets(_FAST.handoff_one_line(do_not_touch.strip(), 200))[0]
         elif active_bg_tasks:
-            s_dnt = redact_secrets(f"parent room scope; active bg task(s): {', '.join(active_bg_tasks[:4])}")[0]
+            s_dnt = redact_secrets(
+                _FAST.handoff_one_line(
+                    f"parent room scope; active bg task(s): {', '.join(active_bg_tasks[:4])}",
+                    200,
+                )
+            )[0]
         else:
             s_dnt = "parent room scope (confirm before editing shared files/crons)"
         s_done = redact_secrets(_FAST.handoff_one_line(done_when.strip(), 200))[0] if done_when.strip() else "<unspecified — confirm proof command/artifact>"
@@ -782,11 +819,54 @@ def build_handoff_from_text(
         markdown = _assemble(kept)
 
     markdown, redacted_hits = redact_secrets(markdown)
+    if len(markdown.encode("utf-8")) > max_bytes:
+        split_idx = next((i for i, (_p, t, _its) in enumerate(kept) if t == "## Split Contract"), -1)
+        if split_idx != -1:
+            _, _, s_items = kept[split_idx]
+            for _ in range(12):
+                cur_bytes = len(markdown.encode("utf-8"))
+                if cur_bytes <= max_bytes:
+                    break
+                excess = cur_bytes - max_bytes
+                parsed = [it.split(": ", 1) if ": " in it else ["", it] for it in s_items]
+                val_bytes = [len(p[1].encode("utf-8")) for p in parsed]
+                total_vb = sum(val_bytes)
+                if total_vb <= 0:
+                    break
+                ratio = max(0, total_vb - excess) / total_vb
+                changed = False
+                new_items: list[str] = []
+                for (lbl, val), vb in zip(parsed, val_bytes):
+                    if not lbl or val in ("", "…") or len(val) <= 2:
+                        new_items.append(f"{lbl}: {val}" if lbl else val)
+                        continue
+                    max_chars = max(1, min(len(val) - 1, int(len(val) * ratio)))
+                    shrunk = _FAST.handoff_one_line(val, max_chars)
+                    if len(shrunk.encode("utf-8")) < vb:
+                        changed = True
+                        new_items.append(f"{lbl}: {shrunk}")
+                    elif vb > 3:
+                        changed = True
+                        new_items.append(f"{lbl}: …")
+                    else:
+                        new_items.append(f"{lbl}: {val}")
+                if not changed:
+                    break
+                s_items[:] = new_items
+                kept[split_idx] = (kept[split_idx][0], kept[split_idx][1], s_items)
+                markdown = _assemble(kept)
+            markdown, extra_hits = redact_secrets(markdown)
+            redacted_hits += extra_hits
     encoded = markdown.encode("utf-8")
     hard_truncated = False
+    suffix = "\n…(truncated)"
+    suffix_bytes = len(suffix.encode("utf-8"))
     if len(encoded) > max_bytes:
         hard_truncated = True
-        markdown = encoded[: max(0, max_bytes - 16)].decode("utf-8", errors="ignore").rstrip() + "\n…(truncated)"
+        cut = encoded[: max(0, max_bytes - suffix_bytes)].decode("utf-8", errors="ignore").rstrip()
+        while cut and _is_thai_combining(cut[-1]):
+            cut = cut[:-1]
+        markdown = cut.rstrip() + suffix
         encoded = markdown.encode("utf-8")
 
     out_bytes = len(encoded)
