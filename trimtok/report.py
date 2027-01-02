@@ -176,9 +176,10 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         if not rows:
             return "trimtok gain: no usage logged yet."
 
-        # Overall stats
+        # Overall stats (exclude kind=='exec' to match cost.py and avoid double-counting CCR queries)
         terminal_rows = [r for r in rows if r.get("hook") in ("terminal", "tool")]
-        n_folds = sum(1 for r in terminal_rows if r.get("gate") == "ok")
+        folded_rows = [r for r in terminal_rows if r.get("kind") != "exec"]
+        n_folds = sum(1 for r in folded_rows if r.get("gate") == "ok")
         total_before = 0
         total_after = 0
         total_saved = 0
@@ -188,9 +189,10 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         for r in terminal_rows:
             b, a, s = _normalize_row_sizes(r)
             ms = _safe_float(r.get("ms"))
-            total_before += b
-            total_after += a
-            total_saved += s
+            if r.get("kind") != "exec":
+                total_before += b
+                total_after += a
+                total_saved += s
             total_ms += ms
 
             sh = str(r.get("shape") or "?")
@@ -232,6 +234,9 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         if followup_rows:
             fu_chars = sum(_safe_int(r.get("after") or r.get("before")) for r in followup_rows)
             out.append(f"  followups: {len(followup_rows)} ({fu_chars:,} chars re-read)")
+            net_saved = total_saved - fu_chars
+            net_pct = (net_saved / total_before * 100) if total_before > 0 else 0.0
+            out.append(f"  net (after followups): {net_saved:,} chars ({net_pct:.1f}% of input)")
         rerun_rows = [r for r in rows if r.get("rerun_after_fold")]
         if rerun_rows:
             # A fold the model answered by repeating the identical call. Each one

@@ -624,7 +624,7 @@ pub fn main_run(args: &[String]) -> i32 {
     if !stream_capped && char_len(&normalized) < min_chars && !exceeds_cap {
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         let cmd_name = command_name(&script_text, &raw_cmd);
-        let before_chars = char_len(&raw_combined) as i64;
+        let before_chars = char_len(&raw_combined.replace("\r\n", "\n")) as i64;
         let after_chars = char_len(&normalized) as i64;
         let (gate, reason) = if after_chars < before_chars {
             ("ok", Some("ansi_strip"))

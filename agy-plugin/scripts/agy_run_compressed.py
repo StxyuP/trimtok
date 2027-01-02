@@ -500,7 +500,9 @@ def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
             compressed += "\n"
         sys.stdout.write(compressed)
         sys.stdout.flush()
-        _log_fast(command, len(raw_combined), compress_ms, after=len(combined))
+        # Exclude pure CRLF->LF line-ending normalization from ansi_strip savings.
+        lf_before = len(raw_combined.replace("\r\n", "\n"))
+        _log_fast(command, lf_before, compress_ms, after=len(combined))
         return int(returncode or 0)
     ccr_put = None
     ccr_ref = ""
