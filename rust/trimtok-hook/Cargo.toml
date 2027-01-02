@@ -8,6 +8,9 @@ name = "trimtok-hook"
 path = "src/main.rs"
 
 [dependencies]
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
 regex = "1.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1"
+sha2 = "0.10"
 trimtok-core = { path = "../trimtok-core" }

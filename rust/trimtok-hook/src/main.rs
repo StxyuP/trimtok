@@ -13,6 +13,8 @@
 //! same line the Python `main()` prints — `{}` for pre-invocation,
 //! `{"decision":"allow"}` for pre-tool-use — and exits 0.
 
+#[allow(dead_code)]
+mod ccr;
 mod common;
 mod guard;
 mod pre_invocation;
