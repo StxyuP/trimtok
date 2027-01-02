@@ -168,7 +168,7 @@ fn write_script(command: &str, session_id: &str, transcript_path: &str) -> PathB
     #[cfg(windows)]
     let (body, name) = (
         format!(
-            "# __tt_meta__ {}\n$ErrorActionPreference = 'Continue'\n$global:LASTEXITCODE = $null\n{}\n$__tt_ok = $?\n$__tt_code = 0\nif (-not $__tt_ok) {{ $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}\nelseif ($LASTEXITCODE -ne $null) {{ $__tt_code = $LASTEXITCODE }}\nexit $__tt_code\n",
+            "# __tt_meta__ {}\n$ErrorActionPreference = 'Continue'\n$global:LASTEXITCODE = $null\n$__tt_ok = $true\n. {{\n{}\n$__tt_ok = $?\n}} | Out-Default\n$__tt_code = 0\nif (-not $__tt_ok) {{ $__tt_code = if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}\nelseif ($LASTEXITCODE -ne $null) {{ $__tt_code = $LASTEXITCODE }}\nexit $__tt_code\n",
             meta, command
         ),
         format!("{}.ps1", stamp),

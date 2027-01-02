@@ -17,12 +17,14 @@ import io
 import json
 import os
 import pathlib
+import queue
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +39,8 @@ from agy_common import (  # noqa: E402
 
 MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "8192") or 8192)
 MAX_INLINE_BYTES = int(os.environ.get("TRIMTOK_AGY_MAX_BYTES", "8800") or 8800)
+STREAM_AFTER_MS = int(os.environ.get("TRIMTOK_AGY_STREAM_AFTER_MS", "2000") or 0)
+STREAM_MAX_BYTES = int(os.environ.get("TRIMTOK_AGY_STREAM_MAX_BYTES", "6400") or 0)
 # ~600 KB transcript or ~160k tokens maps to high context pressure.
 PRESSURE_FULL_BYTES = int(os.environ.get("TRIMTOK_AGY_PRESSURE_BYTES", "600000") or 600000)
 PRESSURE_FULL_TOKENS = int(os.environ.get("TRIMTOK_AGY_PRESSURE_TOKENS", "160000") or 160000)
@@ -370,6 +374,114 @@ def _log(command: str, raw: str, stats: dict, ms: float, after_text: str | None 
         pass
 
 
+def _run_with_streaming(
+    exec_cmd: list[str],
+    cwd: str | None,
+    stream_after_ms: int,
+    stream_max_bytes: int,
+) -> tuple[int, str, bool, bool]:
+    """Run child process while buffering raw text and live-streaming slow tasks."""
+    proc = subprocess.Popen(
+        exec_cmd,
+        cwd=cwd,
+        env=_build_subprocess_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    q: queue.Queue[bytes | None] = queue.Queue()
+    open_pipes = 0
+
+    def _pump(pipe: object) -> None:
+        try:
+            if pipe is not None:
+                while True:
+                    chunk = pipe.read(4096)  # type: ignore[union-attr]
+                    if not chunk:
+                        break
+                    q.put(chunk)
+        finally:
+            q.put(None)
+
+    threads: list[threading.Thread] = []
+    for p in (proc.stdout, proc.stderr):
+        if p is not None:
+            open_pipes += 1
+            t = threading.Thread(target=_pump, args=(p,), daemon=True)
+            t.start()
+            threads.append(t)
+
+    start = time.monotonic()
+    raw_chunks: list[bytes] = []
+    pending = bytearray()
+    streaming = False
+    stream_capped = False
+    streamed_bytes = 0
+
+    def _flush_lines(flush_eof: bool = False) -> None:
+        nonlocal streamed_bytes, stream_capped
+        if stream_capped:
+            pending.clear()
+            return
+        while True:
+            nl = pending.find(b"\n")
+            if nl != -1:
+                piece = bytes(pending[: nl + 1])
+                del pending[: nl + 1]
+            elif flush_eof and pending:
+                piece = bytes(pending)
+                pending.clear()
+            else:
+                break
+            norm = _normalize_terminal_output(piece.decode("utf-8", errors="replace"))
+            if flush_eof and norm and not norm.endswith("\n"):
+                norm += "\n"
+            nb = len(norm.encode("utf-8"))
+            if stream_max_bytes > 0 and streamed_bytes + nb > stream_max_bytes:
+                sys.stdout.write(
+                    f"[tt:stream_cap {streamed_bytes}B live; buffering remaining output until exit]\n"
+                )
+                sys.stdout.flush()
+                stream_capped = True
+                pending.clear()
+                break
+            if norm:
+                sys.stdout.write(norm)
+                sys.stdout.flush()
+                streamed_bytes += nb
+
+    closed = 0
+    while closed < open_pipes or proc.poll() is None:
+        try:
+            item = q.get(timeout=0.05)
+            if item is None:
+                closed += 1
+            else:
+                raw_chunks.append(item)
+                if streaming and not stream_capped:
+                    pending.extend(item)
+                    _flush_lines(False)
+        except queue.Empty:
+            pass
+        if (
+            not streaming
+            and proc.poll() is None
+            and stream_after_ms > 0
+            and (time.monotonic() - start) * 1000.0 >= stream_after_ms
+        ):
+            streaming = True
+            for c in raw_chunks:
+                pending.extend(c)
+            _flush_lines(False)
+
+    rc = proc.wait()
+    for t in threads:
+        t.join(timeout=1.0)
+    if streaming and not stream_capped and pending:
+        _flush_lines(True)
+    raw_combined = b"".join(raw_chunks).decode("utf-8", errors="replace")
+    return rc, raw_combined, streaming, stream_capped
+
+
 def _compress_and_emit(text: str, raw_combined: str, returncode: int) -> int:
     """Normalize, compress, cap <= MAX_INLINE_BYTES with CCR, emit stdout, and log telemetry."""
     meta = _parse_meta(text)
@@ -488,21 +600,18 @@ def main() -> int:
             exec_cmd = ["sh", str(script)]
 
         try:
-            proc = subprocess.run(
-                exec_cmd,
-                cwd=cwd,
-                env=_build_subprocess_env(),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+            rc, raw_combined, streamed, stream_capped = _run_with_streaming(
+                exec_cmd, cwd, STREAM_AFTER_MS, STREAM_MAX_BYTES
             )
         except OSError as exc:
             sys.stderr.write(f"trimtok: cannot start command: {exc}\n")
             return 1
 
-        raw_combined = (proc.stdout or "") + (proc.stderr or "")
-        return _compress_and_emit(text, raw_combined, proc.returncode)
+        if streamed and not stream_capped:
+            meta_cmd = _command_name(text, raw_cmd=raw_cmd)
+            _log_fast(meta_cmd, len(raw_combined), 0.0, after=len(raw_combined))
+            return int(rc or 0)
+        return _compress_and_emit(text, raw_combined, rc)
     finally:
         # Clean up ephemeral hook wrapper scripts so temp dir never accumulates clutter.
         if script.parent.name == "trimtok-agy-hooks" and script.name.startswith("cmd_"):

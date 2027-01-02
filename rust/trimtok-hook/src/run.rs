@@ -20,6 +20,8 @@ use std::time::Instant;
 const DEFAULT_MIN_CHARS: i64 = 8192;
 const DEFAULT_MAX_BYTES: i64 = 8800;
 const DEFAULT_COMPRESS_TIMEOUT_MS: i64 = 1500;
+const DEFAULT_STREAM_AFTER_MS: i64 = 2000;
+const DEFAULT_STREAM_MAX_BYTES: i64 = 6400;
 
 const PRELUDE_CMDS: &[&str] = &[
     "cd",
@@ -431,6 +433,143 @@ fn cleanup_script(script: &Path) {
     }
 }
 
+/// Spawn a reader thread forwarding child pipe chunks into a shared channel.
+fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
+    mut reader: R,
+    tx: std::sync::mpsc::Sender<Vec<u8>>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// Flush complete normalized lines up to `max_bytes`, keeping any partial tail buffered.
+fn flush_stream_lines(
+    pending: &mut Vec<u8>,
+    streamed_bytes: &mut usize,
+    max_bytes: usize,
+    capped: &mut bool,
+    flush_eof: bool,
+) {
+    if *capped {
+        pending.clear();
+        return;
+    }
+    let mut out = io::stdout().lock();
+    loop {
+        let split_at = if let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+            Some(pos + 1)
+        } else if flush_eof && !pending.is_empty() {
+            Some(pending.len())
+        } else {
+            None
+        };
+        let Some(end) = split_at else {
+            break;
+        };
+        let chunk: Vec<u8> = pending.drain(..end).collect();
+        let line_raw = String::from_utf8_lossy(&chunk);
+        let mut norm = normalize_terminal_output(&line_raw);
+        if flush_eof && !norm.is_empty() && !norm.ends_with('\n') {
+            norm.push('\n');
+        }
+        if max_bytes > 0 && *streamed_bytes + norm.len() > max_bytes {
+            let notice = format!(
+                "[tt:stream_cap {}B live; buffering remaining output until exit]\n",
+                *streamed_bytes
+            );
+            let _ = out.write_all(notice.as_bytes());
+            let _ = out.flush();
+            *capped = true;
+            pending.clear();
+            break;
+        }
+        if !norm.is_empty() {
+            let _ = out.write_all(norm.as_bytes());
+            let _ = out.flush();
+            *streamed_bytes += norm.len();
+        }
+    }
+}
+
+/// Run child while capturing all raw bytes and switching to live streaming after `stream_after_ms`.
+fn run_child_with_streaming(
+    mut cmd: Command,
+    stream_after_ms: u64,
+    stream_max_bytes: usize,
+) -> io::Result<(i32, Vec<u8>, bool, bool)> {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let mut child = cmd.spawn()?;
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let r_out = child.stdout.take().map(|s| spawn_pipe_reader(s, tx.clone()));
+    let r_err = child.stderr.take().map(|s| spawn_pipe_reader(s, tx.clone()));
+    drop(tx);
+
+    let start = Instant::now();
+    let mut raw_bytes: Vec<u8> = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
+    let mut streaming = false;
+    let mut stream_capped = false;
+    let mut streamed_bytes: usize = 0;
+
+    let mut exit_code: Option<i32> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(chunk) => {
+                raw_bytes.extend_from_slice(&chunk);
+                if streaming && !stream_capped {
+                    pending.extend_from_slice(&chunk);
+                    flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, false);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if exit_code.is_none() {
+                    exit_code = Some(child.wait()?.code().unwrap_or(1));
+                }
+                break;
+            }
+        }
+        if exit_code.is_none() {
+            if let Ok(Some(st)) = child.try_wait() {
+                exit_code = Some(st.code().unwrap_or(1));
+            }
+        }
+        if !streaming
+            && exit_code.is_none()
+            && stream_after_ms > 0
+            && start.elapsed() >= Duration::from_millis(stream_after_ms)
+        {
+            streaming = true;
+            pending.extend_from_slice(&raw_bytes);
+            flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, false);
+        }
+    }
+
+    if let Some(h) = r_out {
+        let _ = h.join();
+    }
+    if let Some(h) = r_err {
+        let _ = h.join();
+    }
+    if streaming && !stream_capped && !pending.is_empty() {
+        flush_stream_lines(&mut pending, &mut streamed_bytes, stream_max_bytes, &mut stream_capped, true);
+    }
+    Ok((exit_code.unwrap_or(1), raw_bytes, streaming, stream_capped))
+}
+
 /// Execute `trimtok-hook run <script> [cwd]` and return the child process exit code.
 pub fn main_run(args: &[String]) -> i32 {
     let Some(script_arg) = args.first() else {
@@ -447,26 +586,42 @@ pub fn main_run(args: &[String]) -> i32 {
         }
     };
     let raw_cmd = parse_raw_cmd(&script_text);
-    let output = match build_command(&script, &raw_cmd, cwd).output() {
-        Ok(o) => o,
-        Err(err) => {
-            cleanup_script(&script);
-            eprintln!("trimtok: cannot start command: {}", err);
-            return 1;
-        }
-    };
-    let exit_code = output.status.code().unwrap_or(1);
-    let mut raw_bytes = Vec::with_capacity(output.stdout.len() + output.stderr.len());
-    raw_bytes.extend_from_slice(&output.stdout);
-    raw_bytes.extend_from_slice(&output.stderr);
+    let stream_after_ms = env_int("TRIMTOK_AGY_STREAM_AFTER_MS", DEFAULT_STREAM_AFTER_MS, 0) as u64;
+    let stream_max_bytes = env_int("TRIMTOK_AGY_STREAM_MAX_BYTES", DEFAULT_STREAM_MAX_BYTES, 0) as usize;
+    let (exit_code, raw_bytes, streamed, stream_capped) =
+        match run_child_with_streaming(build_command(&script, &raw_cmd, cwd), stream_after_ms, stream_max_bytes) {
+            Ok(v) => v,
+            Err(err) => {
+                cleanup_script(&script);
+                eprintln!("trimtok: cannot start command: {}", err);
+                return 1;
+            }
+        };
     let raw_combined = String::from_utf8_lossy(&raw_bytes).into_owned();
+    let started = Instant::now();
+    if streamed && !stream_capped {
+        let cmd_name = command_name(&script_text, &raw_cmd);
+        let before_chars = char_len(&raw_combined) as i64;
+        log_agy_event(&AgyEvent {
+            hook: "terminal",
+            cmd: &cmd_name,
+            gate: "passthrough_stream",
+            before: before_chars,
+            after: before_chars,
+            ms: started.elapsed().as_secs_f64() * 1000.0,
+            kind: None,
+            shape: "mixed",
+            reason: Some("stream_live"),
+        });
+        cleanup_script(&script);
+        return exit_code;
+    }
     let normalized = normalize_terminal_output(&raw_combined);
     let min_chars = env_int("TRIMTOK_AGY_MIN_CHARS", DEFAULT_MIN_CHARS, 0) as usize;
     let max_bytes = env_int("TRIMTOK_AGY_MAX_BYTES", DEFAULT_MAX_BYTES, 0) as usize;
     let exceeds_cap = max_bytes > 0 && normalized.len() > max_bytes;
-    let started = Instant::now();
 
-    if char_len(&normalized) < min_chars && !exceeds_cap {
+    if !stream_capped && char_len(&normalized) < min_chars && !exceeds_cap {
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         let cmd_name = command_name(&script_text, &raw_cmd);
         let before_chars = char_len(&raw_combined) as i64;

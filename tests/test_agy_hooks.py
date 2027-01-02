@@ -444,8 +444,9 @@ class TestAgyHooks(unittest.TestCase):
         self.assertEqual(rows[1]["reason"], "below_min_chars")
 
     def test_wrapper_script_preserves_cmdlet_failure_after_native_ok(self) -> None:
-        """Verify the PowerShell wrapper resets LASTEXITCODE and checks $? before LASTEXITCODE."""
+        """Verify the PowerShell wrapper resets LASTEXITCODE, flushes tables, and checks $? first."""
         import agy_pre_tool_use as pre_tool
+        import subprocess
 
         if os.name != "nt":
             self.skipTest("PowerShell wrapper check is Windows-only")
@@ -453,11 +454,66 @@ class TestAgyHooks(unittest.TestCase):
         try:
             body = script.read_text(encoding="utf-8")
             self.assertIn("$global:LASTEXITCODE = $null", body)
+            self.assertIn("} | Out-Default", body)
             self.assertIn("$__tt_ok = $?", body)
             self.assertLess(body.index("$__tt_ok = $?"), body.index("$__tt_code = 0"))
             self.assertLess(body.index("if (-not $__tt_ok)"), body.index("elseif ($LASTEXITCODE -ne $null)"))
         finally:
             script.unlink(missing_ok=True)
+
+        # Regression: Select-Object table output must not vanish when wrapper calls exit 0.
+        tbl_script = pre_tool._write_script(f"Get-ChildItem '{self.root}' | Select-Object Name -First 2")
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(tbl_script)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("Name", proc.stdout)
+        finally:
+            tbl_script.unlink(missing_ok=True)
+
+    def test_run_with_streaming_emits_live_before_exit(self) -> None:
+        """Verify slow commands flush lines live before process exit without duplicating output."""
+        import agy_run_compressed as runner
+        import io
+        from contextlib import redirect_stdout
+
+        code = "import sys, time; print('FIRST_LINE', flush=True); time.sleep(0.35); print('SECOND_LINE', flush=True)"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc, raw, streamed, capped = runner._run_with_streaming(
+                [sys.executable, "-c", code], None, stream_after_ms=120, stream_max_bytes=6400
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(streamed)
+        self.assertFalse(capped)
+        self.assertIn("FIRST_LINE", buf.getvalue())
+        self.assertIn("SECOND_LINE", buf.getvalue())
+        self.assertIn("FIRST_LINE", raw)
+        self.assertEqual(buf.getvalue().count("FIRST_LINE"), 1)
+
+    def test_run_with_streaming_caps_noisy_live_output(self) -> None:
+        """Verify noisy slow commands stop live echoing at stream_max_bytes while capturing full raw."""
+        import agy_run_compressed as runner
+        import io
+        from contextlib import redirect_stdout
+
+        code = "import time\nfor i in range(40): print(f'row-{i:02d}-' + 'x'*40, flush=True)\ntime.sleep(0.30)\nprint('TAIL_END', flush=True)"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc, raw, streamed, capped = runner._run_with_streaming(
+                [sys.executable, "-c", code], None, stream_after_ms=80, stream_max_bytes=300
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(streamed)
+        self.assertTrue(capped)
+        self.assertIn("[tt:stream_cap", buf.getvalue())
+        self.assertIn("TAIL_END", raw)
 
 
 if __name__ == "__main__":
