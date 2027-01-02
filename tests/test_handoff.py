@@ -243,6 +243,47 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn("sk-1234567890", res_secret["suggestedTitle"])
         self.assertIn("[REDACTED_SECRET]", res_secret["suggestedTitle"])
 
+    def test_split_mode_prepends_four_line_contract_and_preserves_bg_tasks(self) -> None:
+        """Verify split mode adds a pinned 4-line contract, auto-lists live bg tasks, and redacts secrets."""
+        lines = [
+            json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python sync_sonniss.py"}}]}),
+            json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: abc-999/task-7"}),
+            json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>\nห้ามลบ log กลางทาง\n</USER_REQUEST>"}),
+        ] + [
+            json.dumps({"type": "USER_INPUT", "content": f"<USER_REQUEST>\nงานเก่าที่ {i} " + ("ก" * 120) + "\n</USER_REQUEST>"})
+            for i in range(6)
+        ]
+        res = build_handoff_from_text(
+            "\n".join(lines),
+            source_id="split1234",
+            split=True,
+            intent="Fix streaming in run.rs with sk-1234567890abcdef1234567890",
+            owns="rust/trimtok-hook/src/run.rs",
+            done_when="cargo test + hook parity PASSED",
+            max_bytes=950,
+            include_git=False,
+        )
+        self.assertTrue(res["split"])
+        self.assertEqual(len(res["activeBgTasks"]), 1)
+        self.assertIn("abc-999/task-7", res["activeBgTasks"][0])
+        md = res["markdown"]
+        self.assertLessEqual(len(md.encode("utf-8")), 950)
+        self.assertIn("SPLIT WORKER", md)
+        self.assertIn("## Split Contract", md)
+        self.assertIn("- Intent: Fix streaming in run.rs with [REDACTED_SECRET]", md)
+        self.assertIn("- Owns: rust/trimtok-hook/src/run.rs", md)
+        self.assertIn("- Do NOT touch: parent room scope; active bg task(s): abc-999/task-7", md)
+        self.assertIn("- Done when: cargo test + hook parity PASSED", md)
+        self.assertNotIn("sk-1234567890", md)
+        self.assertLess(md.index("## Split Contract"), md.index("## Hard Constraints (Pinned)"))
+
+    def test_default_mode_omits_split_contract(self) -> None:
+        """Verify non-split handoffs keep exact default structure without Split Contract."""
+        res = build_handoff_from_text("", goal="Continue work", include_git=False)
+        self.assertFalse(res["split"])
+        self.assertNotIn("## Split Contract", res["markdown"])
+        self.assertIn("## Next Goal\n- Continue work", res["markdown"])
+
 
 if __name__ == "__main__":
     unittest.main()

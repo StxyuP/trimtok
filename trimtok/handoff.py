@@ -424,6 +424,11 @@ def build_handoff_from_text(
     db_path: pathlib.Path | None = None,
     include_git: bool = True,
     include_fts: bool = False,
+    split: bool = False,
+    intent: str = "",
+    owns: str = "",
+    do_not_touch: str = "",
+    done_when: str = "",
 ) -> dict[str, Any]:
     """Build a priority-budgeted secret-redacted Markdown handoff from JSONL transcript text."""
     t0 = time.perf_counter()
@@ -639,9 +644,35 @@ def build_handoff_from_text(
     git_paths = list(reversed(mod_all)) + list(reversed(read_only)) + fallback_paths
     git_hint = _extract_git_hint(git_paths) if include_git else ""
     goal_clean = _FAST.handoff_one_line(goal, 220) if goal.strip() else ""
+    active_bg_tasks = [f"{tid} ({cmd})" if cmd else tid for tid, cmd in task_cmds.items()]
+    split_lines: list[str] = []
+    split_contract: dict[str, str] = {}
+    if split:
+        s_intent_raw = intent.strip() or goal_clean
+        s_intent = redact_secrets(_FAST.handoff_one_line(s_intent_raw, 200))[0] if s_intent_raw else "<unspecified — confirm objective before editing>"
+        s_owns = redact_secrets(_FAST.handoff_one_line(owns.strip(), 200))[0] if owns.strip() else "<unspecified — confirm files/systems this room owns>"
+        if do_not_touch.strip():
+            s_dnt = redact_secrets(_FAST.handoff_one_line(do_not_touch.strip(), 200))[0]
+        elif active_bg_tasks:
+            s_dnt = redact_secrets(f"parent room scope; active bg task(s): {', '.join(active_bg_tasks[:4])}")[0]
+        else:
+            s_dnt = "parent room scope (confirm before editing shared files/crons)"
+        s_done = redact_secrets(_FAST.handoff_one_line(done_when.strip(), 200))[0] if done_when.strip() else "<unspecified — confirm proof command/artifact>"
+        split_contract = {
+            "intent": s_intent,
+            "owns": s_owns,
+            "doNotTouch": s_dnt,
+            "doneWhen": s_done,
+        }
+        split_lines = [
+            f"Intent: {s_intent}",
+            f"Owns: {s_owns}",
+            f"Do NOT touch: {s_dnt}",
+            f"Done when: {s_done}",
+        ]
     suggested_title = _suggest_handoff_title(
         source_id=source_id,
-        goal=goal_clean,
+        goal=(split_contract.get("intent", "") if split and not intent.strip() == "" else goal_clean),
         pending_steps=pending_steps,
         last_step_idx=last_step_idx,
         user_reqs=user_reqs,
@@ -651,11 +682,18 @@ def build_handoff_from_text(
     )
 
     ctx_label = f" · ~{ctx_tokens // 1000}k tok" if ctx_tokens > 0 else ""
-    guard_line = (
-        "> Verify live files/git state before editing. Execute the Next Goal below; treat prior requests as historical context only."
-        if goal_clean
-        else "> WAIT FOR USER — background state from the previous chat only. Do NOT auto-execute the historical requests below; verify live files before editing, confirm ready in 2 lines, and wait."
-    )
+    if split:
+        guard_line = (
+            "> SPLIT WORKER — verify live files before editing. Stay strictly inside Owns, NEVER touch Do NOT touch, and treat prior requests as historical context only."
+            if (intent.strip() or goal_clean)
+            else "> WAIT FOR USER (SPLIT WORKER) — confirm Intent, Owns, Do NOT touch, and Done when before editing. Do NOT auto-execute historical requests."
+        )
+    else:
+        guard_line = (
+            "> Verify live files/git state before editing. Execute the Next Goal below; treat prior requests as historical context only."
+            if goal_clean
+            else "> WAIT FOR USER — background state from the previous chat only. Do NOT auto-execute the historical requests below; verify live files before editing, confirm ready in 2 lines, and wait."
+        )
     header = f"# Handoff ({source_id[:8]}{ctx_label})\n\n{guard_line}"
 
     mod_lines: list[str] = []
@@ -684,7 +722,8 @@ def build_handoff_from_text(
         read_line = ", ".join(read_bits)
 
     tier_blocks: list[tuple[str, str, list[str]]] = [
-        ("P0", "## Next Goal", ([goal_clean] if goal_clean else [])),
+        ("P0", "## Split Contract", split_lines),
+        ("P0", "## Next Goal", ([goal_clean] if goal_clean and not split else [])),
         ("P0", "## Hard Constraints (Pinned)", list(constraints)),
         ("P1", "## Carried Over", ([carried_anchor] if carried_anchor else [])),
         ("P1", "## Pending Steps", list(pending_steps)),
@@ -718,6 +757,8 @@ def build_handoff_from_text(
         trimmed = False
         for i in range(len(kept) - 1, -1, -1):
             prio, title, items = kept[i]
+            if title == "## Split Contract":
+                continue
             if prio == "P0" and len(items) == 1:
                 continue
             if title == "## Live CCR Refs" and len(items) == 1:
@@ -753,6 +794,9 @@ def build_handoff_from_text(
         "sourceId": source_id,
         "suggestedTitle": suggested_title,
         "goal": goal_clean,
+        "split": split,
+        "splitContract": split_contract,
+        "activeBgTasks": active_bg_tasks,
         "carriedOver": carried_anchor,
         "markdown": markdown,
         "rawBytes": raw_bytes,
@@ -783,6 +827,11 @@ def build_handoff(
     db_path: pathlib.Path | None = None,
     include_git: bool = True,
     include_fts: bool = False,
+    split: bool = False,
+    intent: str = "",
+    owns: str = "",
+    do_not_touch: str = "",
+    done_when: str = "",
 ) -> dict[str, Any]:
     """Read a transcript JSONL file and return a compact handoff dict."""
     path = pathlib.Path(transcript_path)
@@ -796,4 +845,9 @@ def build_handoff(
         db_path=db_path,
         include_git=include_git,
         include_fts=include_fts,
+        split=split,
+        intent=intent,
+        owns=owns,
+        do_not_touch=do_not_touch,
+        done_when=done_when,
     )

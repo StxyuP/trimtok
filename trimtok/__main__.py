@@ -155,6 +155,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ho.add_argument("input", nargs="?", default="-", help="Transcript JSONL path or '-' for stdin")
     p_ho.add_argument("--last", action="store_true", help="Use latest Antigravity transcript.jsonl")
     p_ho.add_argument("--goal", default="", help="Explicit next objective for the fresh chat (Amp-style)")
+    p_ho.add_argument("--split", action="store_true", help="Prepend a 4-line Split Contract (Intent/Owns/Do NOT touch/Done when)")
+    p_ho.add_argument("--intent", default="", help="What the split room exists to fix or build")
+    p_ho.add_argument("--owns", default="", help="Files or systems the split room may edit")
+    p_ho.add_argument("--do-not-touch", dest="do_not_touch", default="", help="Files, crons, or background tasks owned by the parent room")
+    p_ho.add_argument("--done-when", dest="done_when", default="", help="Verification proof required before closing the split room")
     p_ho.add_argument("--max-bytes", type=int, default=4000, help="UTF-8 byte cap (default: 4000)")
     p_ho.add_argument("--no-git", action="store_true", help="Skip git branch/HEAD/status hint")
     p_ho.add_argument("--json", action="store_true", help="Output structured JSON instead of Markdown")
@@ -353,22 +358,27 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         except ImportError:
             from handoff import build_handoff, build_handoff_from_text, find_latest_transcript  # type: ignore
         try:
+            ho_kw = {
+                "goal": ns.goal,
+                "max_bytes": ns.max_bytes,
+                "include_git": not ns.no_git,
+                "include_fts": True,
+                "split": bool(ns.split),
+                "intent": ns.intent,
+                "owns": ns.owns,
+                "do_not_touch": ns.do_not_touch,
+                "done_when": ns.done_when,
+            }
             if ns.last:
                 latest = find_latest_transcript()
                 if latest is None:
                     sys.stderr.write("Error: no Antigravity transcript.jsonl found.\n")
                     return 1
-                res = build_handoff(
-                    latest, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
-                )
+                res = build_handoff(latest, **ho_kw)
             elif ns.input == "-":
-                res = build_handoff_from_text(
-                    sys.stdin.read(), goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
-                )
+                res = build_handoff_from_text(sys.stdin.read(), **ho_kw)
             else:
-                res = build_handoff(
-                    ns.input, goal=ns.goal, max_bytes=ns.max_bytes, include_git=not ns.no_git, include_fts=True
-                )
+                res = build_handoff(ns.input, **ho_kw)
         except OSError as exc:
             sys.stderr.write(f"Error: cannot read transcript: {exc}\n")
             return 1
